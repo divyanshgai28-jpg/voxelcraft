@@ -1,7 +1,7 @@
 import { CREATIVE_CATALOG, getItemDef } from '../blocks/items';
 import { HudSnapshot, VoxelCraftGame } from '../game/game';
-import { canCraftRecipe, craftRecipeOnce } from '../game/inventory';
-import { RECIPES, SMELTING_RECIPES, getRecipeIngredients } from '../game/recipes';
+import { addItemToInventory, canCraftRecipe, craftRecipeOnce } from '../game/inventory';
+import { RECIPES, SMELTING_RECIPES, getRecipeIngredients, matchCraftingGrid } from '../game/recipes';
 import { FurnaceState, GameMode, GameSettings, InventorySlot, UIMode, WorldMetadata } from '../types';
 
 const GRASS_EMBLEM_SVG = `
@@ -27,8 +27,8 @@ const heartSvg = (state: 'full' | 'half' | 'empty'): string => {
 };
 
 const foodSvg = (state: 'full' | 'half' | 'empty'): string => {
-  const fill = state === 'full' ? '#d97a2b' : state === 'half' ? '#9e5a24' : '#303236';
-  const hi = state === 'empty' ? 'none' : '#f7b963';
+  const fill = state === 'full' ? '#e5832d' : state === 'half' ? '#a05922' : '#303236';
+  const hi = state === 'empty' ? 'none' : '#ffd080';
   return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
     <path d="M4 1h3v1h1v3H7v1H5v1H4v1H2V7H1V6h1V5h1V4h1V2h0z" fill="#111"/>
     <rect x="4" y="2" width="3" height="3" fill="${fill}"/>
@@ -38,12 +38,27 @@ const foodSvg = (state: 'full' | 'half' | 'empty'): string => {
   </svg>`;
 };
 
+const bubbleSvg = (full: boolean): string =>
+  `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+    <circle cx="4.5" cy="4.5" r="3.4" fill="${full ? '#4fc3f7' : 'rgba(20,30,45,0.5)'}" stroke="${full ? '#e1f5fe' : '#355'}" stroke-width="0.9"/>
+    ${full ? '<rect x="3" y="2.5" width="1.4" height="1.4" fill="#fff"/>' : ''}
+  </svg>`;
+
+const SPLASHES = [
+  'Now with Shaders!',
+  'Watch out for Zombies!',
+  'Hunt, Cook, Survive!',
+  '100% Offline Sandbox!',
+];
+
 export class UIManager {
   private worlds: WorldMetadata[] = [];
   private settings: GameSettings;
   private mode: UIMode = 'title';
   private activeFurnace: FurnaceState | null = null;
   private selectedInvSlot: number | null = null;
+  private craftGrid: (InventorySlot | null)[] = new Array(9).fill(null);
+  private splashText = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
   private toastEl: HTMLElement | null = null;
   private toastTimer: number | null = null;
 
@@ -52,6 +67,8 @@ export class UIManager {
   private underwaterEl: HTMLElement | null = null;
   private heartsEl: HTMLElement | null = null;
   private hungerEl: HTMLElement | null = null;
+  private airEl: HTMLElement | null = null;
+  private creativeChipEl: HTMLElement | null = null;
   private vitalsWrap: HTMLElement | null = null;
   private itemLabelEl: HTMLElement | null = null;
   private targetLabelEl: HTMLElement | null = null;
@@ -62,12 +79,15 @@ export class UIManager {
   private flyDownBtnEl: HTMLElement | null = null;
   private breakRingEl: SVGElement | null = null;
   private breakCircleEl: SVGCircleElement | null = null;
+  private timePillEls: Record<string, HTMLButtonElement> = {};
   private lastHotbarKey = '';
   private lastHealth = -1;
   private lastHunger = -1;
+  private lastAir = -1;
   private lastSwitchSeq = -1;
   private lastTargetLabel = '';
   private lastMode: GameMode = 'survival';
+  private lastDeathReason = '';
 
   constructor(
     private readonly root: HTMLElement,
@@ -79,24 +99,31 @@ export class UIManager {
 
   setWorlds(worlds: WorldMetadata[]): void {
     this.worlds = worlds;
-    if (this.mode === 'title') this.render();
+    if (this.mode === 'worlds' || this.mode === 'title') this.render();
   }
 
   setSettings(settings: GameSettings): void {
     this.settings = { ...settings };
-    if (this.f3El) {
-      this.f3El.style.display = this.settings.showF3 ? 'block' : 'none';
-    }
+    if (this.f3El) this.f3El.style.display = this.settings.showF3 ? 'block' : 'none';
     if (this.shaderPillEl) {
       this.shaderPillEl.classList.toggle('active', this.settings.shadersEnabled);
       this.shaderPillEl.textContent = this.settings.shadersEnabled ? 'Shaders: ON' : 'Shaders: OFF';
     }
-    if (this.mode === 'settings' || this.mode === 'playing') {
-      this.render();
-    }
+    if (this.mode === 'settings' || this.mode === 'playing') this.render();
   }
 
   setMode(mode: UIMode): void {
+    // Return any leftover crafting grid items safely to inventory when closing crafting/inventory
+    if ((this.mode === 'inventory' || this.mode === 'crafting_table') && mode !== 'inventory' && mode !== 'crafting_table') {
+      const inv = this.game.getInventory();
+      for (let i = 0; i < this.craftGrid.length; i++) {
+        const s = this.craftGrid[i];
+        if (s) {
+          addItemToInventory(inv, s.id, s.count);
+          this.craftGrid[i] = null;
+        }
+      }
+    }
     this.mode = mode;
     this.selectedInvSlot = null;
     if (mode !== 'furnace') this.activeFurnace = null;
@@ -123,6 +150,7 @@ export class UIManager {
   }
 
   updateHud(snap: HudSnapshot): void {
+    this.lastDeathReason = snap.deathReason;
     if (this.mode === 'furnace' && this.activeFurnace) {
       const f = this.game.getActiveFurnace();
       if (f) {
@@ -135,16 +163,19 @@ export class UIManager {
     }
     if (this.mode !== 'playing') return;
 
-    if (this.hurtEl) {
-      this.hurtEl.style.opacity = snap.hurtFlash > 0 ? String(Math.min(1, snap.hurtFlash * 2.5)) : '0';
-    }
-    if (this.underwaterEl) {
-      this.underwaterEl.style.opacity = snap.underwater ? '1' : '0';
-    }
+    if (this.hurtEl) this.hurtEl.style.opacity = snap.hurtFlash > 0 ? String(Math.min(1, snap.hurtFlash * 2.5)) : '0';
+    if (this.underwaterEl) this.underwaterEl.style.opacity = snap.underwater ? '1' : '0';
     if (this.targetLabelEl && snap.targetLabel !== this.lastTargetLabel) {
       this.lastTargetLabel = snap.targetLabel;
       this.targetLabelEl.textContent = snap.targetLabel;
       this.targetLabelEl.style.opacity = snap.targetLabel ? '1' : '0';
+    }
+
+    // Active time-of-day pill highlight
+    const t = snap.dayTime;
+    const activePreset = t < 0.12 ? 'dawn' : t < 0.42 ? 'day' : t < 0.62 ? 'golden' : 'night';
+    for (const [key, btn] of Object.entries(this.timePillEls)) {
+      btn.classList.toggle('active', key === activePreset);
     }
 
     if (this.f3El && this.settings.showF3) {
@@ -152,15 +183,15 @@ export class UIManager {
       const min = Math.floor((((snap.dayTime + 0.25) % 1) * 24 - hr) * 60);
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
       this.f3El.innerHTML =
-        `<b>VoxelCraft v2.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `<b>VoxelCraft v3.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
         `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)}<br>` +
         `Biome: ${snap.biome} | Time: ${clock}<br>` +
         `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight}${snap.flying ? ' | FLY' : ''}${snap.sneaking ? ' | SNEAK' : ''}`;
     }
 
-    if (this.vitalsWrap) {
-      this.vitalsWrap.style.display = snap.mode === 'survival' ? 'flex' : 'none';
-    }
+    if (this.vitalsWrap) this.vitalsWrap.style.display = snap.mode === 'survival' ? 'flex' : 'none';
+    if (this.creativeChipEl) this.creativeChipEl.style.display = snap.mode === 'creative' ? 'inline-block' : 'none';
+
     if (snap.mode !== this.lastMode || snap.health !== this.lastHealth) {
       this.lastHealth = snap.health;
       if (this.heartsEl) {
@@ -183,6 +214,16 @@ export class UIManager {
         this.hungerEl.innerHTML = html;
       }
     }
+    if (this.airEl) {
+      const showAir = snap.mode === 'survival' && (snap.underwater || snap.air < 20);
+      this.airEl.style.display = showAir ? 'flex' : 'none';
+      if (showAir && snap.air !== this.lastAir) {
+        this.lastAir = snap.air;
+        let html = '';
+        for (let i = 0; i < 10; i++) html += bubbleSvg(snap.air >= (i + 1) * 2);
+        this.airEl.innerHTML = html;
+      }
+    }
     this.lastMode = snap.mode;
 
     if (snap.selectedSwitchSeq !== this.lastSwitchSeq) {
@@ -197,13 +238,7 @@ export class UIManager {
       }
     }
 
-    const hbKey =
-      snap.selectedHotbar +
-      '|' +
-      snap.inventory
-        .slice(0, 9)
-        .map((s) => (s ? `${s.id}:${s.count}:${s.durability ?? ''}` : ''))
-        .join(',');
+    const hbKey = snap.selectedHotbar + '|' + snap.inventory.slice(0, 9).map((s) => (s ? `${s.id}:${s.count}:${s.durability ?? ''}` : '')).join(',');
     if (hbKey !== this.lastHotbarKey) {
       this.lastHotbarKey = hbKey;
       for (let i = 0; i < 9; i++) {
@@ -214,12 +249,8 @@ export class UIManager {
       }
     }
 
-    if (this.sneakBtnEl) {
-      this.sneakBtnEl.classList.toggle('active', snap.sneaking);
-    }
-    if (this.flyDownBtnEl) {
-      this.flyDownBtnEl.style.display = snap.flying ? 'flex' : 'none';
-    }
+    if (this.sneakBtnEl) this.sneakBtnEl.classList.toggle('active', snap.sneaking);
+    if (this.flyDownBtnEl) this.flyDownBtnEl.style.display = snap.flying ? 'flex' : 'none';
 
     if (this.breakRingEl && this.breakCircleEl) {
       const showRing = snap.breakRing.active && snap.breakProgress > 0.02;
@@ -234,17 +265,11 @@ export class UIManager {
   }
 
   private renderSlotContents(el: HTMLElement, slot: InventorySlot | null): void {
-    if (!slot) {
-      el.innerHTML = '';
-      el.title = 'Empty';
-      return;
-    }
+    if (!slot) { el.innerHTML = ''; el.title = 'Empty'; return; }
     const def = getItemDef(slot.id);
     const url = this.game.atlas.iconDataUrl(slot.id);
     let extra = '';
-    if (slot.count > 1) {
-      extra += `<span class="slot-count">${slot.count}</span>`;
-    }
+    if (slot.count > 1) extra += `<span class="slot-count">${slot.count}</span>`;
     if (slot.durability !== undefined && def.maxDurability) {
       const pct = Math.max(0, Math.min(100, (slot.durability / def.maxDurability) * 100));
       const color = pct > 50 ? '#5ce64e' : pct > 22 ? '#f5c542' : '#ef4444';
@@ -257,13 +282,16 @@ export class UIManager {
   private render(): void {
     this.root.innerHTML = '';
     this.hotbarSlotEls = [];
+    this.timePillEls = {};
     this.lastHotbarKey = '';
     this.lastHealth = -1;
     this.lastHunger = -1;
+    this.lastAir = -1;
     this.lastSwitchSeq = -1;
 
     switch (this.mode) {
       case 'title': this.renderTitle(); break;
+      case 'worlds': this.renderWorlds(); break;
       case 'playing': this.renderPlayingHud(); break;
       case 'pause': this.renderPause(); break;
       case 'inventory': this.renderInventory(false); break;
@@ -271,31 +299,70 @@ export class UIManager {
       case 'furnace': this.renderFurnace(); break;
       case 'creative': this.renderCreative(); break;
       case 'settings': this.renderSettings(); break;
+      case 'dead': this.renderDead(); break;
     }
   }
 
+  /** Clean, full-bleed app-launcher title screen over the live golden-hour 3D world */
   private renderTitle(): void {
     const screen = document.createElement('div');
     screen.className = 'vc-screen title-screen';
+    const hasWorlds = this.worlds.length > 0;
     screen.innerHTML = `
-      <div class="vc-hero">
+      <div class="vc-hero-block">
         <div class="vc-brand-row">
           ${GRASS_EMBLEM_SVG}
           <h1 class="vc-title-logo">VoxelCraft</h1>
         </div>
-        <div class="vc-title-sub">
-          <span>Vibrant Shaders Sandbox</span>
-          <span class="vc-version-tag">v2.0 Web Demo</span>
-        </div>
+        <div class="vc-splash-tagline">${this.splashText}</div>
       </div>
 
+      <div class="vc-menu-stack">
+        <button id="btn-hero-play" class="vc-btn primary hero-btn">
+          ${hasWorlds ? `Play · ${escapeHtml(this.worlds[0].name)}` : 'Play Survival'}
+        </button>
+        <button id="btn-hero-worlds" class="vc-btn hero-btn">
+          ${hasWorlds ? `Worlds (${this.worlds.length})` : 'New World / Creative'}
+        </button>
+        <button id="btn-hero-settings" class="vc-btn hero-btn">Settings</button>
+      </div>
+
+      <div class="vc-menu-footer">
+        <span><b>Move</b> WASD / Joystick • <b>Hunt/Mine</b> Click / Hold • <b>Place/Eat/Craft</b> Right-Click / Tap • <b>Bag</b> E</span>
+        <span>VoxelCraft v3.0 · Vibrant Shaders</span>
+      </div>
+    `;
+
+    screen.querySelector('#btn-hero-play')?.addEventListener('click', () => {
+      this.game.audio.unlock();
+      if (hasWorlds) {
+        void this.game.loadAndPlayWorld(this.worlds[0].id);
+      } else {
+        void this.game.createAndPlayWorld('Emerald Valley', Math.floor(Math.random() * 999999), 'survival');
+      }
+    });
+    screen.querySelector('#btn-hero-worlds')?.addEventListener('click', () => {
+      this.game.audio.unlock();
+      this.setMode('worlds');
+    });
+    screen.querySelector('#btn-hero-settings')?.addEventListener('click', () => {
+      this.game.audio.unlock();
+      this.setMode('settings');
+    });
+    this.root.appendChild(screen);
+  }
+
+  private renderWorlds(): void {
+    const screen = document.createElement('div');
+    screen.className = 'vc-screen';
+    screen.innerHTML = `
       <div class="vc-panel">
         <div class="vc-panel-header">
-          <h2 class="vc-panel-title">Your Worlds</h2>
+          <h2 class="vc-panel-title">Worlds</h2>
           <div class="vc-row">
             <label class="vc-btn small" for="import-world-input">Import JSON</label>
             <input id="import-world-input" type="file" accept=".json,application/json" style="display:none" />
-            <button id="btn-title-settings" class="vc-btn small">Settings</button>
+            <button id="btn-worlds-back" class="vc-btn small">Back</button>
           </div>
         </div>
         <div id="world-list" class="vc-world-list"></div>
@@ -307,23 +374,13 @@ export class UIManager {
             <option value="survival">Survival</option>
             <option value="creative">Creative</option>
           </select>
-          <button id="btn-create-world" class="vc-btn primary">Play New</button>
+          <button id="btn-create-world" class="vc-btn primary">Create</button>
         </div>
       </div>
-
-      <div class="vc-controls-strip">
-        <span><b>Move</b> Joystick / WASD</span>
-        <span><b>Sprint</b> Rim Push / Ctrl</span>
-        <span><b>Place/Use</b> Tap / Right-Click</span>
-        <span><b>Break</b> Hold / Left-Click</span>
-        <span><b>Fly</b> Double-Tap ▲ / Space</span>
-      </div>
     `;
-    this.root.appendChild(screen);
-
     const listEl = screen.querySelector('#world-list')!;
     if (this.worlds.length === 0) {
-      listEl.innerHTML = `<div class="muted-label" style="padding:12px;text-align:center;">No saved worlds yet — enter a name below and tap <b>Play New</b>!</div>`;
+      listEl.innerHTML = `<div class="muted-label" style="padding:12px;text-align:center;">No saved worlds yet — create your first world below!</div>`;
     } else {
       for (const w of this.worlds) {
         const row = document.createElement('div');
@@ -334,7 +391,7 @@ export class UIManager {
               <div class="vc-world-name">${escapeHtml(w.name)}</div>
               <span class="vc-mode-chip ${w.mode}">${w.mode}</span>
             </div>
-            <div class="vc-world-sub">Seed ${w.seed} • Last played ${new Date(w.updatedAt).toLocaleDateString()}</div>
+            <div class="vc-world-sub">Seed ${w.seed} • ${new Date(w.updatedAt).toLocaleDateString()}</div>
           </div>
           <div class="vc-row">
             <button class="vc-btn primary small" data-play="${w.id}">Play</button>
@@ -342,28 +399,22 @@ export class UIManager {
             <button class="vc-btn danger small" data-del="${w.id}">Del</button>
           </div>
         `;
-        row.querySelector('[data-play]')?.addEventListener('click', () => {
-          void this.game.loadAndPlayWorld(w.id);
-        });
+        row.querySelector('[data-play]')?.addEventListener('click', () => void this.game.loadAndPlayWorld(w.id));
         row.querySelector('[data-export]')?.addEventListener('click', async () => {
           const json = await this.game.exportWorld(w.id);
           if (!json) return;
           const blob = new Blob([json], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = url;
-          a.download = `${w.name.replace(/[^a-z0-9_-]/gi, '_')}.voxelcraft.json`;
-          a.click();
-          URL.revokeObjectURL(url);
+          a.href = url; a.download = `${w.name.replace(/[^a-z0-9_-]/gi, '_')}.voxelcraft.json`;
+          a.click(); URL.revokeObjectURL(url);
           this.showToast('Exported world JSON');
         });
-        row.querySelector('[data-del]')?.addEventListener('click', () => {
-          void this.game.deleteWorld(w.id);
-        });
+        row.querySelector('[data-del]')?.addEventListener('click', () => void this.game.deleteWorld(w.id));
         listEl.appendChild(row);
       }
     }
-
+    screen.querySelector('#btn-worlds-back')?.addEventListener('click', () => this.setMode('title'));
     screen.querySelector('#btn-create-world')?.addEventListener('click', () => {
       const name = (screen.querySelector('#new-world-name') as HTMLInputElement).value;
       const seedRaw = (screen.querySelector('#new-world-seed') as HTMLInputElement).value;
@@ -371,17 +422,12 @@ export class UIManager {
       const mode = (screen.querySelector('#new-world-mode') as HTMLSelectElement).value as GameMode;
       void this.game.createAndPlayWorld(name, seed, mode);
     });
-
-    screen.querySelector('#btn-title-settings')?.addEventListener('click', () => {
-      this.setMode('settings');
-    });
-
     screen.querySelector('#import-world-input')?.addEventListener('change', async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file) return;
-      const txt = await file.text();
-      await this.game.importWorld(txt);
+      await this.game.importWorld(await file.text());
     });
+    this.root.appendChild(screen);
   }
 
   private renderPlayingHud(): void {
@@ -408,28 +454,24 @@ export class UIManager {
     const demoBar = document.createElement('div');
     demoBar.className = 'hud-demo-bar';
     const presets: Array<['dawn' | 'day' | 'golden' | 'night', string]> = [
-      ['dawn', 'Dawn'],
-      ['day', 'Day'],
-      ['golden', 'Golden'],
-      ['night', 'Night'],
+      ['dawn', 'Dawn'], ['day', 'Day'], ['golden', 'Golden'], ['night', 'Night'],
     ];
     for (const [id, label] of presets) {
       const btn = document.createElement('button');
       btn.className = 'demo-pill';
       btn.textContent = label;
       btn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
+        e.stopPropagation(); e.preventDefault();
         this.game.setDayTimePreset(id);
       });
+      this.timePillEls[id] = btn;
       demoBar.appendChild(btn);
     }
     const shaderBtn = document.createElement('button');
     shaderBtn.className = `demo-pill ${this.settings.shadersEnabled ? 'active' : ''}`;
     shaderBtn.textContent = this.settings.shadersEnabled ? 'Shaders: ON' : 'Shaders: OFF';
     shaderBtn.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
+      e.stopPropagation(); e.preventDefault();
       this.game.toggleShaders();
     });
     this.shaderPillEl = shaderBtn;
@@ -445,9 +487,11 @@ export class UIManager {
     const topRight = document.createElement('div');
     topRight.className = 'hud-top-right';
     topRight.innerHTML = `
+      <button id="btn-hud-bag" class="vc-btn primary small">Bag (E)</button>
       <button id="btn-hud-f3" class="vc-btn small">F3</button>
       <button id="btn-hud-pause" class="vc-btn small">❚❚</button>
     `;
+    topRight.querySelector('#btn-hud-bag')?.addEventListener('click', () => this.game.toggleInventory());
     topRight.querySelector('#btn-hud-f3')?.addEventListener('click', () => this.game.toggleF3());
     topRight.querySelector('#btn-hud-pause')?.addEventListener('click', () => this.game.handleBackAction());
     this.root.appendChild(topRight);
@@ -460,12 +504,25 @@ export class UIManager {
     this.itemLabelEl = itemLabel;
     bc.appendChild(itemLabel);
 
+    const creativeChip = document.createElement('div');
+    creativeChip.className = 'hud-creative-chip';
+    creativeChip.textContent = 'CREATIVE MODE · Double-tap Space/▲ to Fly';
+    creativeChip.style.display = 'none';
+    this.creativeChipEl = creativeChip;
+    bc.appendChild(creativeChip);
+
+    const airRow = document.createElement('div');
+    airRow.className = 'hud-air-row';
+    airRow.style.display = 'none';
+    this.airEl = airRow;
+    bc.appendChild(airRow);
+
     const vitals = document.createElement('div');
     vitals.className = 'hud-vitals';
     this.heartsEl = document.createElement('div');
-    this.heartsEl.className = 'hud-bar';
+    this.heartsEl.className = 'hud-bar-pill';
     this.hungerEl = document.createElement('div');
-    this.hungerEl.className = 'hud-bar';
+    this.hungerEl.className = 'hud-bar-pill';
     vitals.appendChild(this.heartsEl);
     vitals.appendChild(this.hungerEl);
     this.vitalsWrap = vitals;
@@ -477,8 +534,7 @@ export class UIManager {
       const slot = document.createElement('button');
       slot.className = 'inv-slot';
       slot.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
+        e.stopPropagation(); e.preventDefault();
         this.game.audio.unlock();
         this.game.selectHotbar(i);
       });
@@ -487,11 +543,10 @@ export class UIManager {
     }
     const more = document.createElement('button');
     more.className = 'hotbar-more-btn';
-    more.textContent = '•••';
-    more.title = 'Inventory / Crafting';
+    more.textContent = 'Bag';
+    more.title = 'Open Inventory & Crafting (E)';
     more.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
+      e.stopPropagation(); e.preventDefault();
       this.game.toggleInventory();
     });
     hb.appendChild(more);
@@ -509,7 +564,6 @@ export class UIManager {
 
       const rightPad = document.createElement('div');
       rightPad.className = 'touch-right-pad';
-
       const flyDownBtn = document.createElement('button');
       flyDownBtn.className = 'touch-btn';
       flyDownBtn.textContent = '▼ DN';
@@ -519,18 +573,14 @@ export class UIManager {
 
       const row = document.createElement('div');
       row.className = 'touch-action-row';
-
       const sneakBtn = document.createElement('button');
       sneakBtn.className = 'touch-btn';
       sneakBtn.textContent = 'SNK';
       this.sneakBtnEl = sneakBtn;
       sneakBtn.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        const active = this.game.input.toggleSneak();
-        sneakBtn.classList.toggle('active', active);
+        e.stopPropagation(); e.preventDefault();
+        sneakBtn.classList.toggle('active', this.game.input.toggleSneak());
       });
-
       const jumpBtn = document.createElement('button');
       jumpBtn.className = 'touch-btn jump';
       jumpBtn.textContent = '▲';
@@ -551,29 +601,35 @@ export class UIManager {
     svg.classList.add('break-ring');
     svg.style.display = 'none';
     const bgC = document.createElementNS(ns, 'circle');
-    bgC.setAttribute('cx', '29');
-    bgC.setAttribute('cy', '29');
-    bgC.setAttribute('r', '24');
-    bgC.setAttribute('fill', 'none');
-    bgC.setAttribute('stroke', 'rgba(0,0,0,0.45)');
-    bgC.setAttribute('stroke-width', '5');
+    bgC.setAttribute('cx', '29'); bgC.setAttribute('cy', '29'); bgC.setAttribute('r', '24');
+    bgC.setAttribute('fill', 'none'); bgC.setAttribute('stroke', 'rgba(0,0,0,0.45)'); bgC.setAttribute('stroke-width', '5');
     const fgC = document.createElementNS(ns, 'circle');
-    fgC.setAttribute('cx', '29');
-    fgC.setAttribute('cy', '29');
-    fgC.setAttribute('r', '24');
-    fgC.setAttribute('fill', 'none');
-    fgC.setAttribute('stroke', '#ffffff');
-    fgC.setAttribute('stroke-width', '5');
+    fgC.setAttribute('cx', '29'); fgC.setAttribute('cy', '29'); fgC.setAttribute('r', '24');
+    fgC.setAttribute('fill', 'none'); fgC.setAttribute('stroke', '#ffffff'); fgC.setAttribute('stroke-width', '5');
     fgC.setAttribute('stroke-linecap', 'round');
     const circ = 2 * Math.PI * 24;
     fgC.setAttribute('stroke-dasharray', String(circ));
     fgC.setAttribute('stroke-dashoffset', String(circ));
     fgC.setAttribute('transform', 'rotate(-90 29 29)');
-    svg.appendChild(bgC);
-    svg.appendChild(fgC);
-    this.breakRingEl = svg;
-    this.breakCircleEl = fgC;
+    svg.appendChild(bgC); svg.appendChild(fgC);
+    this.breakRingEl = svg; this.breakCircleEl = fgC;
     this.root.appendChild(svg);
+  }
+
+  private renderDead(): void {
+    const screen = document.createElement('div');
+    screen.className = 'vc-screen death-screen';
+    screen.innerHTML = `
+      <h1 class="vc-death-title">You Died!</h1>
+      <p class="vc-death-sub">${escapeHtml(this.lastDeathReason || 'Out of health')}</p>
+      <div style="display:flex;flex-direction:column;gap:10px;align-items:center;">
+        <button id="btn-respawn" class="vc-btn primary hero-btn">Respawn at Cabin</button>
+        <button id="btn-dead-title" class="vc-btn hero-btn">Title Screen</button>
+      </div>
+    `;
+    screen.querySelector('#btn-respawn')?.addEventListener('click', () => this.game.respawn());
+    screen.querySelector('#btn-dead-title')?.addEventListener('click', () => void this.game.returnToTitle());
+    this.root.appendChild(screen);
   }
 
   private renderPause(): void {
@@ -588,7 +644,7 @@ export class UIManager {
           <button id="btn-resume" class="vc-btn primary">Resume Game</button>
           <button id="btn-pause-inv" class="vc-btn">Inventory & Crafting</button>
           <button id="btn-pause-settings" class="vc-btn">Settings</button>
-          <button id="btn-pause-respawn" class="vc-btn">Respawn at Spawn</button>
+          <button id="btn-pause-respawn" class="vc-btn">Respawn at Cabin</button>
           <button id="btn-pause-save" class="vc-btn">Save World</button>
           <button id="btn-pause-quit" class="vc-btn danger">Save & Quit to Title</button>
         </div>
@@ -597,10 +653,7 @@ export class UIManager {
     screen.querySelector('#btn-resume')?.addEventListener('click', () => this.game.setUiMode('playing'));
     screen.querySelector('#btn-pause-inv')?.addEventListener('click', () => this.game.toggleInventory());
     screen.querySelector('#btn-pause-settings')?.addEventListener('click', () => this.setMode('settings'));
-    screen.querySelector('#btn-pause-respawn')?.addEventListener('click', () => {
-      this.game.respawn();
-      this.game.setUiMode('playing');
-    });
+    screen.querySelector('#btn-pause-respawn')?.addEventListener('click', () => this.game.respawn());
     screen.querySelector('#btn-pause-save')?.addEventListener('click', async () => {
       await this.game.saveCurrentWorld();
       this.showToast('World saved!');
@@ -609,8 +662,13 @@ export class UIManager {
     this.root.appendChild(screen);
   }
 
+  /** Real interactive 2x2 / 3x3 crafting grid + One-Tap Recipe Book + Backpack + Hotbar */
   private renderInventory(isTable: boolean): void {
     const inv = this.game.getInventory();
+    const gridSize: 2 | 3 = isTable ? 3 : 2;
+    const activeCells = this.craftGrid.slice(0, gridSize * gridSize);
+    const matched = matchCraftingGrid(activeCells.map((s) => (s ? s.id : 0)), gridSize);
+
     const screen = document.createElement('div');
     screen.className = 'vc-screen';
     screen.innerHTML = `
@@ -625,6 +683,12 @@ export class UIManager {
             <div id="recipe-book" class="recipe-book"></div>
           </div>
           <div>
+            <div class="muted-label">${isTable ? '3×3 CRAFTING GRID' : '2×2 CRAFTING'} (tap bag slot, then grid slot)</div>
+            <div class="craft-station">
+              <div id="craft-grid-el" class="craft-grid grid-${gridSize}"></div>
+              <div class="craft-arrow">➜</div>
+              <button id="craft-result-slot" class="inv-slot ${matched ? 'craft-result' : ''}" title="${matched ? `Craft ${matched.name}` : 'No match'}"></button>
+            </div>
             <div class="muted-label">BACKPACK (tap two slots to swap/merge)</div>
             <div id="bag-grid" class="inv-grid" style="margin-bottom:10px;"></div>
             <div class="muted-label">HOTBAR</div>
@@ -635,6 +699,56 @@ export class UIManager {
     `;
     screen.querySelector('#btn-close-inv')?.addEventListener('click', () => this.game.setUiMode('playing'));
 
+    // Visual Crafting Grid
+    const cgEl = screen.querySelector('#craft-grid-el')!;
+    for (let g = 0; g < gridSize * gridSize; g++) {
+      const btn = document.createElement('button');
+      btn.className = 'inv-slot';
+      this.renderSlotContents(btn, this.craftGrid[g]);
+      btn.addEventListener('click', () => {
+        this.game.audio.playClick();
+        if (this.selectedInvSlot !== null && inv[this.selectedInvSlot]) {
+          const src = inv[this.selectedInvSlot]!;
+          const cur = this.craftGrid[g];
+          if (!cur) {
+            this.craftGrid[g] = { id: src.id, count: 1, durability: src.durability };
+            src.count -= 1;
+            if (src.count <= 0) inv[this.selectedInvSlot] = null;
+          } else if (cur.id === src.id && getItemDef(cur.id).maxStack > cur.count) {
+            cur.count += 1;
+            src.count -= 1;
+            if (src.count <= 0) inv[this.selectedInvSlot] = null;
+          }
+          if (!inv[this.selectedInvSlot]) this.selectedInvSlot = null;
+        } else if (this.craftGrid[g]) {
+          const back = this.craftGrid[g]!;
+          addItemToInventory(inv, back.id, back.count);
+          this.craftGrid[g] = null;
+        }
+        this.renderInventory(isTable);
+      });
+      cgEl.appendChild(btn);
+    }
+
+    const resBtn = screen.querySelector('#craft-result-slot') as HTMLButtonElement;
+    if (matched) {
+      this.renderSlotContents(resBtn, { id: matched.result.id, count: matched.result.count });
+      resBtn.addEventListener('click', () => {
+        for (let g = 0; g < gridSize * gridSize; g++) {
+          const s = this.craftGrid[g];
+          if (s) {
+            s.count -= 1;
+            if (s.count <= 0) this.craftGrid[g] = null;
+          }
+        }
+        addItemToInventory(inv, matched.result.id, matched.result.count);
+        this.game.audio.playCraft();
+        this.showToast(`Crafted ${matched.result.count}× ${matched.name}`);
+        this.renderInventory(isTable);
+      });
+    }
+
+    // One-Tap Recipe Book
     const rb = screen.querySelector('#recipe-book')!;
     const available = RECIPES.filter((r) => isTable || !r.requiresTable);
     available.sort((a, b) => Number(canCraftRecipe(inv, b, isTable)) - Number(canCraftRecipe(inv, a, isTable)));
@@ -672,25 +786,18 @@ export class UIManager {
         el.addEventListener('click', () => {
           this.game.audio.playClick();
           if (this.selectedInvSlot === null) {
-            if (inv[i]) {
-              this.selectedInvSlot = i;
-              this.renderInventory(isTable);
-            }
+            if (inv[i]) { this.selectedInvSlot = i; this.renderInventory(isTable); }
           } else if (this.selectedInvSlot === i) {
-            this.selectedInvSlot = null;
-            this.renderInventory(isTable);
+            this.selectedInvSlot = null; this.renderInventory(isTable);
           } else {
             const a = inv[this.selectedInvSlot];
             const b = inv[i];
             if (a && b && a.id === b.id && getItemDef(a.id).maxStack > 1) {
-              const room = getItemDef(a.id).maxStack - b.count;
-              const move = Math.min(room, a.count);
-              b.count += move;
-              a.count -= move;
+              const move = Math.min(getItemDef(a.id).maxStack - b.count, a.count);
+              b.count += move; a.count -= move;
               if (a.count <= 0) inv[this.selectedInvSlot] = null;
             } else {
-              inv[this.selectedInvSlot] = b;
-              inv[i] = a;
+              inv[this.selectedInvSlot] = b; inv[i] = a;
             }
             this.selectedInvSlot = null;
             this.renderInventory(isTable);
@@ -707,11 +814,7 @@ export class UIManager {
   private renderFurnace(): void {
     const f = this.game.getActiveFurnace();
     const inv = this.game.getInventory();
-    if (!f) {
-      this.game.setUiMode('playing');
-      return;
-    }
-
+    if (!f) { this.game.setUiMode('playing'); return; }
     const screen = document.createElement('div');
     screen.className = 'vc-screen';
     screen.innerHTML = `
@@ -722,10 +825,10 @@ export class UIManager {
         </div>
         <div class="furnace-layout">
           <div style="display:flex;flex-direction:column;gap:8px;align-items:center;">
-            <div class="muted-label">INPUT</div>
+            <div class="muted-label">INPUT (Ore / Raw Meat)</div>
             <button id="f-slot-in" class="inv-slot"></button>
             <div class="furnace-bar"><span id="furnace-burn-bar" style="width:${Math.round((f.burnTime / Math.max(1, f.burnTotal)) * 100)}%"></span></div>
-            <div class="muted-label">FUEL</div>
+            <div class="muted-label">FUEL (Coal / Wood)</div>
             <button id="f-slot-fuel" class="inv-slot"></button>
           </div>
           <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
@@ -741,7 +844,6 @@ export class UIManager {
         <div id="furnace-inv-grid" class="inv-grid"></div>
       </div>
     `;
-
     screen.querySelector('#btn-close-furnace')?.addEventListener('click', () => this.game.handleBackAction());
     const inEl = screen.querySelector('#f-slot-in') as HTMLElement;
     const fuelEl = screen.querySelector('#f-slot-fuel') as HTMLElement;
@@ -754,13 +856,7 @@ export class UIManager {
       const s = f[slotKey];
       if (!s) return;
       for (let i = 0; i < inv.length; i++) {
-        if (!inv[i]) {
-          inv[i] = { ...s };
-          f[slotKey] = null;
-          this.game.audio.playClick();
-          this.renderFurnace();
-          return;
-        }
+        if (!inv[i]) { inv[i] = { ...s }; f[slotKey] = null; this.game.audio.playClick(); this.renderFurnace(); return; }
       }
       this.showToast('Inventory full');
     };
@@ -778,23 +874,19 @@ export class UIManager {
         if (!s) return;
         const def = getItemDef(s.id);
         if (SMELTING_RECIPES[s.id] && (!f.input || f.input.id === s.id)) {
-          if (!f.input) f.input = { ...s };
-          else f.input.count += s.count;
+          if (!f.input) f.input = { ...s }; else f.input.count += s.count;
           inv[i] = null;
         } else if (def.fuelTicks && (!f.fuel || f.fuel.id === s.id)) {
-          if (!f.fuel) f.fuel = { ...s };
-          else f.fuel.count += s.count;
+          if (!f.fuel) f.fuel = { ...s }; else f.fuel.count += s.count;
           inv[i] = null;
         } else {
-          this.showToast('Not smeltable or fuel');
-          return;
+          this.showToast('Not smeltable or fuel'); return;
         }
         this.game.audio.playClick();
         this.renderFurnace();
       });
       grid.appendChild(el);
     }
-
     this.root.appendChild(screen);
   }
 
@@ -867,30 +959,21 @@ export class UIManager {
         </div>
       </div>
     `;
-
-    const commit = () => {
-      this.settings = { ...s };
-      this.game.applySettings(s, true);
-    };
+    const commit = () => { this.settings = { ...s }; this.game.applySettings(s, true); };
     const bindRange = (id: string, lblId: string, fn: (v: number) => string) => {
       const inp = screen.querySelector(`#${id}`) as HTMLInputElement;
       const lbl = screen.querySelector(`#${lblId}`)!;
-      inp.addEventListener('input', () => {
-        lbl.textContent = fn(Number(inp.value));
-        commit();
-      });
+      inp.addEventListener('input', () => { lbl.textContent = fn(Number(inp.value)); commit(); });
     };
     bindRange('set-rd', 'lbl-rd', (v) => { s.renderDistance = v; return String(v); });
     bindRange('set-sens', 'lbl-sens', (v) => { s.sensitivity = v; return v.toFixed(1); });
     bindRange('set-vol', 'lbl-vol', (v) => { s.volume = v; return String(Math.round(v * 100)); });
     (screen.querySelector('#set-dpr') as HTMLSelectElement).addEventListener('change', (e) => {
-      s.pixelRatioCap = Number((e.target as HTMLSelectElement).value);
-      commit();
+      s.pixelRatioCap = Number((e.target as HTMLSelectElement).value); commit();
     });
     const bindCheck = (id: string, fn: (v: boolean) => void) => {
       (screen.querySelector(`#${id}`) as HTMLInputElement).addEventListener('change', (e) => {
-        fn((e.target as HTMLInputElement).checked);
-        commit();
+        fn((e.target as HTMLInputElement).checked); commit();
       });
     };
     bindCheck('set-shaders', (v) => { s.shadersEnabled = v; });
@@ -899,7 +982,6 @@ export class UIManager {
     bindCheck('set-touch', (v) => { s.showTouchControls = v; });
     bindCheck('set-invert', (v) => { s.invertY = v; });
     bindCheck('set-f3', (v) => { s.showF3 = v; });
-
     screen.querySelector('#btn-close-settings')?.addEventListener('click', () => {
       this.setMode(this.game.getMeta() ? 'pause' : 'title');
     });

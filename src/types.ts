@@ -114,10 +114,12 @@ export interface DroppedItemEntity {
 
 export type UIMode =
   | 'title'
+  | 'worlds'
   | 'playing'
   | 'pause'
   | 'inventory'
   | 'crafting_table'
   | 'furnace'
   | 'creative'
-  | 'settings';
+  | 'settings'
+  | 'dead';

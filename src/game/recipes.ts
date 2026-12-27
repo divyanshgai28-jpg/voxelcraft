@@ -113,6 +113,9 @@ export const SMELTING_RECIPES: Record<number, number> = {
   [BlockId.CLAY]: BlockId.BRICKS,
   [BlockId.OAK_LOG]: ItemId.CHARCOAL,
   [BlockId.SPRUCE_LOG]: ItemId.CHARCOAL,
+  [ItemId.RAW_PORKCHOP]: ItemId.COOKED_PORKCHOP,
+  [ItemId.RAW_MUTTON]: ItemId.COOKED_MUTTON,
+  [ItemId.RAW_CHICKEN]: ItemId.COOKED_CHICKEN,
 };
 
 export function getRecipeIngredients(recipe: CraftingRecipe): Map<number, number> {

@@ -4,7 +4,7 @@ import { ItemId } from '../src/blocks/items.ts';
 import { blockIndex, chunkCoord, localCoord } from '../src/constants.ts';
 import { raycastVoxel } from '../src/engine/raycaster.ts';
 import { addItemToInventory, craftRecipeOnce, createEmptyInventory, tickFurnace } from '../src/game/inventory.ts';
-import { RECIPES, matchCraftingGrid } from '../src/game/recipes.ts';
+import { RECIPES, SMELTING_RECIPES, matchCraftingGrid } from '../src/game/recipes.ts';
 import { blockIntersectsPlayer, stepPhysics } from '../src/player/physics.ts';
 import { Chunk } from '../src/engine/chunk.ts';
 import { WorldGenerator } from '../src/world/worldGen.ts';
@@ -61,11 +61,11 @@ for (let i = 0; i < 60; i++) {
     onLand: () => {},
   });
 }
-assert.ok(player.z < 0.0, `Player should be able to lean over edge while sneaking, z=${player.z}`);
-assert.ok(player.z >= -0.3001, `Sneak edge-clamp failed: player moved off block to z=${player.z}`);
-assert.equal(player.onGround, true, 'Player must stay on ground while sneak edge-clamped');
+assert.ok(player.z < 0.0, `Player should lean over edge while sneaking, z=${player.z}`);
+assert.ok(player.z >= -0.3001, `Sneak edge-clamp failed: z=${player.z}`);
+assert.equal(player.onGround, true);
 
-// 5. Deterministic WorldGenerator: bedrock at Y=0, biomes & chunks
+// 5. Deterministic WorldGenerator + verify ALL 5 ORES, MOUNTAINS, and CAVES!
 const genA = new WorldGenerator(424242);
 const genB = new WorldGenerator(424242);
 const cA = new Chunk(0, 0);
@@ -75,12 +75,53 @@ genB.generateChunk(cB, () => undefined);
 assert.equal(cA.getBlock(0, 0, 0), BlockId.BEDROCK);
 assert.deepEqual(cA.blocks, cB.blocks);
 
-// 6. Crafting & smelting furnace
+const oreCounts = new Map<number, number>();
+let caveAir = 0;
+let maxMountainY = 0;
+for (let cz = -4; cz <= 4; cz++) {
+  for (let cx = -4; cx <= 4; cx++) {
+    const ch = new Chunk(cx, cz);
+    genA.generateChunk(ch, () => undefined);
+    for (let y = 1; y < 126; y++) {
+      for (let lz = 0; lz < 16; lz++) {
+        for (let lx = 0; lx < 16; lx++) {
+          const b = ch.getBlock(lx, y, lz);
+          if (b === BlockId.COAL_ORE || b === BlockId.IRON_ORE || b === BlockId.GOLD_ORE || b === BlockId.REDSTONE_ORE || b === BlockId.DIAMOND_ORE) {
+            oreCounts.set(b, (oreCounts.get(b) ?? 0) + 1);
+          }
+          if (y >= 8 && y <= 45 && b === BlockId.AIR) caveAir++;
+          if (b === BlockId.SNOW && y > maxMountainY) maxMountainY = y;
+        }
+      }
+    }
+  }
+}
+console.log('Ore stats across 81 chunks:', {
+  coal: oreCounts.get(BlockId.COAL_ORE) ?? 0,
+  iron: oreCounts.get(BlockId.IRON_ORE) ?? 0,
+  gold: oreCounts.get(BlockId.GOLD_ORE) ?? 0,
+  redstone: oreCounts.get(BlockId.REDSTONE_ORE) ?? 0,
+  diamond: oreCounts.get(BlockId.DIAMOND_ORE) ?? 0,
+  caveAir,
+  maxMountainY,
+});
+assert.ok((oreCounts.get(BlockId.COAL_ORE) ?? 0) > 100, 'Coal ore too rare');
+assert.ok((oreCounts.get(BlockId.IRON_ORE) ?? 0) > 100, 'Iron ore too rare');
+assert.ok((oreCounts.get(BlockId.GOLD_ORE) ?? 0) > 20, 'Gold ore too rare');
+assert.ok((oreCounts.get(BlockId.REDSTONE_ORE) ?? 0) > 10, 'Redstone ore too rare');
+assert.ok((oreCounts.get(BlockId.DIAMOND_ORE) ?? 0) > 5, 'Diamond ore too rare');
+assert.ok(caveAir > 2000, `Cave systems too sparse: ${caveAir}`);
+assert.ok(maxMountainY >= 92, `Mountains too short: max snow Y=${maxMountainY}`);
+
+// 6. Crafting & smelting furnace (ore + raw meat!)
 const tableMatch = matchCraftingGrid([
   BlockId.OAK_PLANKS, BlockId.OAK_PLANKS,
   BlockId.OAK_PLANKS, BlockId.OAK_PLANKS,
 ], 2);
 assert.equal(tableMatch?.result.id, BlockId.CRAFTING_TABLE);
+assert.equal(SMELTING_RECIPES[ItemId.RAW_PORKCHOP], ItemId.COOKED_PORKCHOP);
+assert.equal(SMELTING_RECIPES[ItemId.RAW_MUTTON], ItemId.COOKED_MUTTON);
+assert.equal(SMELTING_RECIPES[ItemId.RAW_CHICKEN], ItemId.COOKED_CHICKEN);
 
 const inv = createEmptyInventory();
 addItemToInventory(inv, BlockId.OAK_LOG, 2);
@@ -93,9 +134,7 @@ const furnace = {
   input: { id: BlockId.IRON_ORE, count: 1 },
   fuel: { id: ItemId.COAL, count: 1 },
   output: null as { id: number; count: number } | null,
-  burnTime: 0,
-  burnTotal: 1,
-  cookTime: 0,
+  burnTime: 0, burnTotal: 1, cookTime: 0,
 };
 let litChanges = 0;
 for (let t = 0; t < 165; t++) tickFurnace(furnace, () => { litChanges++; });
@@ -103,4 +142,4 @@ assert.ok(litChanges >= 1);
 assert.equal(furnace.output?.id, ItemId.IRON_INGOT);
 assert.equal(furnace.output?.count, 1);
 
-console.log('✅ All VoxelCraft core engine tests passed!');
+console.log('✅ All VoxelCraft v3.0 core tests passed!');

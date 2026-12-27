@@ -658,6 +658,26 @@ export function createAtlas(): AtlasAssets {
       sctx.fillStyle = '#c88b3a'; sctx.fillRect(3, 6, 10, 4);
       sctx.fillStyle = '#e6b15a'; sctx.fillRect(4, 5, 8, 2);
       ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.RAW_PORKCHOP || id === ItemId.COOKED_PORKCHOP || id === ItemId.RAW_MUTTON || id === ItemId.COOKED_MUTTON) {
+      const raw = id === ItemId.RAW_PORKCHOP || id === ItemId.RAW_MUTTON;
+      const pork = id === ItemId.RAW_PORKCHOP || id === ItemId.COOKED_PORKCHOP;
+      const body = raw ? (pork ? '#e88b92' : '#d65b5b') : (pork ? '#9e6238' : '#7a4526');
+      const edge = raw ? (pork ? '#f6d4d6' : '#f0c4c4') : (pork ? '#c4834e' : '#572f19');
+      sctx.fillStyle = edge; sctx.fillRect(3, 5, 10, 7);
+      sctx.fillStyle = body; sctx.fillRect(4, 6, 8, 5);
+      sctx.fillStyle = '#f2ede4'; sctx.fillRect(10, 4, 3, 2); // bone tip
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.RAW_CHICKEN || id === ItemId.COOKED_CHICKEN) {
+      const raw = id === ItemId.RAW_CHICKEN;
+      sctx.fillStyle = '#f0ebe1'; sctx.fillRect(3, 10, 4, 3);
+      sctx.fillStyle = raw ? '#f0b8b0' : '#b87432'; sctx.fillRect(5, 4, 7, 7);
+      sctx.fillStyle = raw ? '#fce0dc' : '#dc9950'; sctx.fillRect(6, 5, 4, 4);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.ROTTEN_FLESH) {
+      sctx.fillStyle = '#5e733b'; sctx.fillRect(4, 4, 8, 8);
+      sctx.fillStyle = '#8b4338'; sctx.fillRect(5, 5, 6, 6);
+      sctx.fillStyle = '#738c46'; sctx.fillRect(5, 9, 4, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
     } else {
       // Tools
       const toolMap: Partial<Record<number, [string, string]>> = {

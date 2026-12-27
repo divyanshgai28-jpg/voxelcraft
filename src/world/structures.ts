@@ -138,7 +138,8 @@ export function buildStarterCabin(world: WorldManager, spawnX: number, spawnY: n
     put(2, dy, -1, BlockId.COBBLESTONE);
   }
 
-  // Functional interior: Crafting Table, Lit Furnace, Bookshelf, Glowing Torches
+  // Prominent porch Crafting Table (immediately visible!) + interior Lit Furnace, Bookshelf & Bed rug
+  put(1, 0, 3, BlockId.CRAFTING_TABLE);
   put(-2, 0, -1, BlockId.CRAFTING_TABLE);
   put(-1, 0, -1, BlockId.FURNACE_LIT);
   put(1, 0, -1, BlockId.BOOKSHELF);

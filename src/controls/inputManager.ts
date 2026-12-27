@@ -1,6 +1,7 @@
 import { HOLD_BREAK_DELAY_MS, MAX_PITCH_RAD, TAP_MAX_DURATION_MS, TAP_MAX_MOVE_PX } from '../constants';
 
 export interface InputCallbacks {
+  onAttack(): boolean; // returns true if hit a mob (suppresses block hold)
   onPlaceOrInteract(): void;
   onToggleFlight(): void;
   onToggleInventory(): void;
@@ -306,7 +307,10 @@ export class InputManager {
         if (!this.pointerLocked && document.pointerLockElement !== this.surfaceEl) {
           this.surfaceEl.requestPointerLock?.();
         }
-        if (e.button === 0) this.mouseLeftDown = true;
+        if (e.button === 0) {
+          const hitMob = this.cb.onAttack();
+          this.mouseLeftDown = !hitMob;
+        }
         if (e.button === 2) {
           this.mouseRightDown = true;
           this.cb.onPlaceOrInteract();
@@ -386,7 +390,9 @@ export class InputManager {
       this.breakRing.active = false;
 
       if (!wasBreaking && elapsed < TAP_MAX_DURATION_MS && moved < TAP_MAX_MOVE_PX) {
-        this.cb.onPlaceOrInteract();
+        if (!this.cb.onAttack()) {
+          this.cb.onPlaceOrInteract();
+        }
       }
     };
     window.addEventListener('pointerup', endPointer);
@@ -419,7 +425,7 @@ export class InputManager {
       }
       if (!this.active) return;
 
-      if (e.code === 'KeyE') {
+      if (e.code === 'KeyE' || e.code === 'KeyI') {
         this.cb.onToggleInventory();
         return;
       }

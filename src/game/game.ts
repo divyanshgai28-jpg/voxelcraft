@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AudioEngine } from '../audio/audioEngine';
-import { BlockId, getBlockDef, isBlockReplaceable } from '../blocks/blockRegistry';
+import { BlockId, getBlockDef, isBlockReplaceable, isBlockSolid } from '../blocks/blockRegistry';
 import { getItemDef } from '../blocks/items';
 import {
   AUTOSAVE_INTERVAL_MS,
@@ -71,6 +71,8 @@ export interface HudSnapshot {
   blockLight: number;
   health: number;
   hunger: number;
+  air: number; // 0..20 underwater oxygen bubbles
+  deathReason: string;
   flying: boolean;
   sneaking: boolean;
   sprinting: boolean;
@@ -137,6 +139,9 @@ export class VoxelCraftGame {
   private physics: PhysicsState = this.freshPhysics(0.5, 80, 0.5);
   private health = 20;
   private hunger = 20;
+  private air = 20;
+  private drownTimer = 0;
+  private deathReason = '';
   private saturation = 5;
   private selectedHotbar = 0;
   private selectedSwitchSeq = 0;
@@ -168,9 +173,11 @@ export class VoxelCraftGame {
 
   // Interaction state
   private target: RaycastHit = { hit: false, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, distance: 0, blockId: 0 };
+  private targetMob: { id: number; kind: string; distance: number; x: number; y: number; z: number } | null = null;
   private breakTargetKey = '';
   private breakProgress = 0;
   private breakCooldown = 0;
+  private attackCooldown = 0;
   private placeCooldown = 0;
   private swingTime = 0;
 
@@ -238,6 +245,7 @@ export class VoxelCraftGame {
     this.camera.add(this.heldGroup);
 
     this.input = new InputManager(canvas, {
+      onAttack: () => this.tryAttackMob(),
       onPlaceOrInteract: () => this.tryPlaceOrInteract(),
       onToggleFlight: () => this.toggleFlight(),
       onToggleInventory: () => this.toggleInventory(),
@@ -589,6 +597,11 @@ export class VoxelCraftGame {
   }
 
   handleBackAction(): boolean {
+    if (this.uiMode === 'dead') return true;
+    if (this.uiMode === 'worlds') {
+      this.setUiMode('title');
+      return true;
+    }
     if (this.uiMode === 'playing') {
       this.setUiMode('pause');
       void this.saveCurrentWorld();
@@ -633,10 +646,12 @@ export class VoxelCraftGame {
   respawn(): void {
     if (!this.world) return;
     const spawn = this.world.findSafeSpawn();
-    this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
+    this.physics.x = spawn.x; this.physics.y = spawn.y + 0.05; this.physics.z = spawn.z + 1.2;
     this.physics.vx = 0; this.physics.vy = 0; this.physics.vz = 0;
-    this.health = 20; this.hunger = 20;
-    this.hooks.onToast('Respawned at spawn');
+    this.health = 20; this.hunger = 20; this.air = 20; this.drownTimer = 0;
+    this.deathReason = '';
+    this.setUiMode('playing');
+    this.hooks.onToast('Respawned at home cabin');
   }
 
   giveCreativeItem(itemId: number): void {
@@ -746,14 +761,52 @@ export class VoxelCraftGame {
   }
 
   private applyDamage(amount: number, source: string): void {
-    if (this.meta?.mode === 'creative' || amount <= 0) return;
+    if (this.meta?.mode === 'creative' || amount <= 0 || this.uiMode === 'dead') return;
     this.health = Math.max(0, this.health - amount);
-    this.hurtFlash = 0.35;
+    this.hurtFlash = 0.42;
     this.audio.playHit();
     if (this.health <= 0) {
-      this.hooks.onToast(`You died (${source})`);
-      this.respawn();
+      this.deathReason = source;
+      this.setUiMode('dead');
     }
+  }
+
+  private getMeleeDamage(): number {
+    const slot = this.inventory[this.selectedHotbar];
+    if (!slot) return 2;
+    const def = getItemDef(slot.id);
+    if (def.toolCategory === 'sword') return 3 + (def.toolTier ?? 1) * 1.5; // 4.5..9
+    if (def.toolCategory === 'axe') return 3 + (def.toolTier ?? 1);
+    return 2;
+  }
+
+  private tryAttackMob(): boolean {
+    if (!this.world || !this.meta || this.uiMode !== 'playing' || this.attackCooldown > 0) return false;
+    const hit = this.targetMob;
+    if (!hit) return false;
+    if (this.target.hit && this.target.distance < hit.distance - 0.1) return false;
+
+    this.attackCooldown = 0.28;
+    this.swingTime = 0.2;
+    const dmg = this.getMeleeDamage();
+    const drops = this.mobs.damageMob(hit.id, dmg, this.physics.x, this.physics.z);
+    this.audio.playHit();
+    this.particles.spawnBurst(hit.x - 0.5, hit.y - 0.3, hit.z - 0.5, hit.kind === 'zombie' ? '#4f7c42' : '#e04f4f', 7);
+
+    if (drops.length > 0) {
+      for (const d of drops) {
+        this.spawnDrop(d.itemId, d.count, d.x, d.y, d.z);
+      }
+      this.hooks.onToast(`Hunted ${hit.kind}!`);
+    }
+    if (this.meta.mode === 'survival') {
+      const slot = this.inventory[this.selectedHotbar];
+      if (slot && getItemDef(slot.id).maxDurability) {
+        damageSelectedTool(this.inventory, this.selectedHotbar);
+        this.updateHeldPreview();
+      }
+    }
+    return true;
   }
 
   private tryPlaceOrInteract(): void {
@@ -761,11 +814,12 @@ export class VoxelCraftGame {
     this.swingTime = 0.2;
 
     const slot = this.inventory[this.selectedHotbar];
-    if (slot && !this.target.hit) {
-      const itemDef = getItemDef(slot.id);
-      if (itemDef.foodRestore && this.hunger < 20) { this.eatSelected(); return; }
+    const itemDef = slot ? getItemDef(slot.id) : null;
+
+    if (!this.target.hit) {
+      if (slot && itemDef?.foodRestore && this.hunger < 20) this.eatSelected();
+      return;
     }
-    if (!this.target.hit) return;
 
     const hitDef = getBlockDef(this.target.blockId);
     if (hitDef.interactive && !this.physics.sneaking) {
@@ -785,8 +839,7 @@ export class VoxelCraftGame {
       }
     }
 
-    if (slot) {
-      const itemDef = getItemDef(slot.id);
+    if (slot && itemDef) {
       if (itemDef.foodRestore && this.hunger < 20) { this.eatSelected(); return; }
       if (!itemDef.isBlock) return;
     } else return;
@@ -796,6 +849,20 @@ export class VoxelCraftGame {
     const tz = hitDef.replaceable ? this.target.z : this.target.z + this.target.nz;
     if (ty < 0 || ty >= 127) return;
     if (!isBlockReplaceable(this.world.getBlock(tx, ty, tz))) return;
+
+    // Prevent torches & plants from ever stacking on each other or floating in mid-air!
+    if (slot.id === BlockId.TORCH) {
+      if (this.target.blockId === BlockId.TORCH) return;
+      const belowId = this.world.getBlock(tx, ty - 1, tz);
+      if (!isBlockSolid(belowId)) {
+        this.hooks.onToast('Place torches on a solid block');
+        return;
+      }
+    }
+    if (slot.id === BlockId.SAPLING || slot.id === BlockId.FLOWER_RED || slot.id === BlockId.FLOWER_YELLOW || slot.id === BlockId.TALL_GRASS) {
+      const belowId = this.world.getBlock(tx, ty - 1, tz);
+      if (belowId !== BlockId.GRASS && belowId !== BlockId.DIRT && belowId !== BlockId.SNOW_GRASS) return;
+    }
 
     const placeDef = getBlockDef(slot.id);
     if (placeDef.solid && blockIntersectsPlayer(tx, ty, tz, this.physics.x, this.physics.y, this.physics.z)) return;
@@ -836,6 +903,29 @@ export class VoxelCraftGame {
     this.particles.spawnBurst(x, y, z, def.particleColor, 14);
     this.audio.playBreak(def.sound);
     this.swingTime = 0.2;
+
+    if (blockId === BlockId.TORCH) {
+      this.torchPositions = this.torchPositions.filter(([tx, ty, tz]) => !(tx === x && ty === y && tz === z));
+    }
+
+    // Auto-pop unsupported torches, flowers, tall grass, and saplings sitting directly above this block
+    const aboveId = this.world.getBlock(x, y + 1, z);
+    if (
+      aboveId === BlockId.TORCH ||
+      aboveId === BlockId.TALL_GRASS ||
+      aboveId === BlockId.FLOWER_RED ||
+      aboveId === BlockId.FLOWER_YELLOW ||
+      aboveId === BlockId.SAPLING
+    ) {
+      this.world.setBlockImmediate(x, y + 1, z, BlockId.AIR, true);
+      if (aboveId === BlockId.TORCH) {
+        this.torchPositions = this.torchPositions.filter(([tx, ty, tz]) => !(tx === x && ty === y + 1 && tz === z));
+      }
+      const aDef = getBlockDef(aboveId);
+      if (aDef.dropItem > 0 && this.meta.mode === 'survival') {
+        this.spawnDrop(aDef.dropItem, aDef.dropCount, x + 0.5, y + 1.4, z + 0.5);
+      }
+    }
 
     if (blockId === BlockId.FURNACE || blockId === BlockId.FURNACE_LIT) {
       const fKey = `${x},${y},${z}`;
@@ -901,12 +991,29 @@ export class VoxelCraftGame {
     if (this.physics.touchingCactus) {
       this.cactusCooldown -= LOGIC_DT;
       if (this.cactusCooldown <= 0) {
-        this.applyDamage(1, 'cactus');
-        this.cactusCooldown = 0.65;
+        this.applyDamage(1, 'pricked by cactus');
+        this.cactusCooldown = 0.6;
       }
     } else this.cactusCooldown = 0;
 
+    // Underwater drowning oxygen bubbles & void damage
     if (this.meta.mode === 'survival') {
+      if (this.physics.headUnderwater) {
+        this.drownTimer += LOGIC_DT;
+        if (this.air > 0 && this.drownTimer >= 0.75) {
+          this.drownTimer = 0;
+          this.air = Math.max(0, this.air - 1);
+        } else if (this.air === 0 && this.drownTimer >= 0.9) {
+          this.drownTimer = 0;
+          this.applyDamage(2, 'drowned');
+        }
+      } else {
+        this.air = Math.min(20, this.air + 1);
+        this.drownTimer = 0;
+      }
+      if (this.physics.y < -12) {
+        this.applyDamage(4, 'fell out of the world');
+      }
       if (this.hungerMoveAcc >= 14) {
         this.hungerMoveAcc = 0;
         if (this.saturation > 0) this.saturation = Math.max(0, this.saturation - 1);
@@ -914,8 +1021,8 @@ export class VoxelCraftGame {
       }
       if (this.hunger >= 18 && this.health < 20 && Math.random() < 0.025) {
         this.health = Math.min(20, this.health + 1);
-      } else if (this.hunger === 0 && this.health > 1 && Math.random() < 0.02) {
-        this.applyDamage(1, 'starvation');
+      } else if (this.hunger === 0 && this.health > 0 && Math.random() < 0.03) {
+        this.applyDamage(1, 'starved');
       }
     }
 
@@ -1099,17 +1206,24 @@ export class VoxelCraftGame {
         (wx, wy, wz) => this.world!.getBlock(wx, wy, wz),
         MAX_REACH,
       );
+      this.targetMob = this.mobs.raycastMob(
+        this.camera.position.x, this.camera.position.y, this.camera.position.z,
+        this.cachedLookDir.x, this.cachedLookDir.y, this.cachedLookDir.z,
+        MAX_REACH,
+      );
+      const mobCloser = this.targetMob !== null && (!this.target.hit || this.targetMob.distance <= this.target.distance);
 
-      this.selectionBox.visible = this.target.hit && this.uiMode === 'playing';
+      this.selectionBox.visible = this.target.hit && !mobCloser && this.uiMode === 'playing';
       if (this.selectionBox.visible) {
         this.selectionBox.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5);
       }
 
       this.breakCooldown = Math.max(0, this.breakCooldown - dt);
+      this.attackCooldown = Math.max(0, this.attackCooldown - dt);
       this.placeCooldown = Math.max(0, this.placeCooldown - dt);
       this.hurtFlash = Math.max(0, this.hurtFlash - dt);
 
-      if (this.uiMode === 'playing' && this.input.breaking && this.target.hit) {
+      if (this.uiMode === 'playing' && this.input.breaking && this.target.hit && !mobCloser) {
         const key = `${this.target.x},${this.target.y},${this.target.z}`;
         if (key !== this.breakTargetKey) { this.breakTargetKey = key; this.breakProgress = 0; }
         if (this.breakCooldown <= 0) {
@@ -1125,7 +1239,7 @@ export class VoxelCraftGame {
 
       if (this.uiMode === 'playing' && this.input.placingHeld && this.placeCooldown <= 0) this.tryPlaceOrInteract();
 
-      if (this.target.hit && this.breakProgress > 0.02) {
+      if (this.target.hit && !mobCloser && this.breakProgress > 0.02) {
         const stage = Math.min(9, Math.floor(this.breakProgress * 10));
         this.crackMat.map = this.atlas.crackTextures[stage];
         this.crackMat.needsUpdate = true;
@@ -1154,7 +1268,17 @@ export class VoxelCraftGame {
         shadersEnabled: this.settings.shadersEnabled,
       });
 
-      this.mobs.update(dt, skyState.sunDir, skyState.sunColor, skyState.ambientColor, skyState.skyLevel, (x, y, z) => this.world!.getBlock(x, y, z));
+      this.mobs.update(
+        dt, skyState.sunDir, skyState.sunColor, skyState.ambientColor, skyState.skyLevel, skyState.daylight,
+        this.meta.mode === 'survival' && this.uiMode === 'playing',
+        this.physics.x, this.physics.y, this.physics.z,
+        (x, y, z) => this.world!.getBlock(x, y, z),
+        (dmg, source, kx, kz) => {
+          this.physics.vx += kx;
+          this.physics.vz += kz;
+          this.applyDamage(dmg, source);
+        },
+      );
       this.particles.update(dt, this.physics.x, this.physics.y, this.physics.z, skyState.daylight);
 
       this.hudEmitTimer += dt;
@@ -1164,10 +1288,14 @@ export class VoxelCraftGame {
         const by = Math.floor(this.physics.y);
         const bz = Math.floor(this.physics.z);
         const selSlot = this.inventory[this.selectedHotbar];
-        const tDef = this.target.hit ? getBlockDef(this.target.blockId) : null;
-        const targetLabel = tDef
-          ? `${tDef.name}${tDef.interactive ? ' · Tap/Use' : ''}`
-          : '';
+        let targetLabel = '';
+        if (mobCloser && this.targetMob) {
+          const cap = this.targetMob.kind[0].toUpperCase() + this.targetMob.kind.slice(1);
+          targetLabel = this.targetMob.kind === 'zombie' ? `${cap} · Click/Tap to Fight` : `${cap} · Click/Tap to Hunt`;
+        } else if (this.target.hit) {
+          const tDef = getBlockDef(this.target.blockId);
+          targetLabel = `${tDef.name}${tDef.interactive ? ' · Right-Click/Tap' : ''}`;
+        }
         this.hooks.onHudUpdate({
           fps: this.currentFps,
           x: this.physics.x, y: this.physics.y, z: this.physics.z,
@@ -1177,6 +1305,8 @@ export class VoxelCraftGame {
           skyLight: this.world.getSkyLight(bx, by + 1, bz),
           blockLight: this.world.getBlockLight(bx, by + 1, bz),
           health: this.health, hunger: this.hunger,
+          air: this.air,
+          deathReason: this.deathReason,
           flying: this.physics.flying, sneaking: this.physics.sneaking, sprinting: this.physics.sprinting,
           underwater: this.physics.headUnderwater,
           shadersEnabled: this.settings.shadersEnabled,
@@ -1224,7 +1354,12 @@ export class VoxelCraftGame {
         fancyLeaves: true,
         shadersEnabled: this.settings.shadersEnabled,
       });
-      this.mobs.update(dt, skyState.sunDir, skyState.sunColor, skyState.ambientColor, skyState.skyLevel, (x, y, z) => this.panoramaWorld!.getBlock(x, y, z));
+      this.mobs.update(
+        dt, skyState.sunDir, skyState.sunColor, skyState.ambientColor, skyState.skyLevel, skyState.daylight,
+        false, cx, cy, cz,
+        (x, y, z) => this.panoramaWorld!.getBlock(x, y, z),
+        () => {},
+      );
       this.particles.update(dt, cx, cy, cz, skyState.daylight);
     }
 
