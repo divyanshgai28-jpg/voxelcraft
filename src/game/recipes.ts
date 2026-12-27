@@ -81,6 +81,16 @@ export const RECIPES: CraftingRecipe[] = [
   { id: 'gold_from_block', name: 'Gold Ingots', shapeless: [BlockId.GOLD_BLOCK], result: { id: ItemId.GOLD_INGOT, count: 9 }, requiresTable: false },
   { id: 'diamond_from_block', name: 'Diamonds', shapeless: [BlockId.DIAMOND_BLOCK], result: { id: ItemId.DIAMOND, count: 9 }, requiresTable: false },
 
+  {
+    id: 'bed',
+    name: 'Cozy Bed',
+    pattern: [
+      [BlockId.WOOL_WHITE, BlockId.WOOL_WHITE, BlockId.WOOL_WHITE],
+      [BlockId.OAK_PLANKS, BlockId.OAK_PLANKS, BlockId.OAK_PLANKS],
+    ],
+    result: { id: BlockId.BED, count: 1 },
+    requiresTable: true,
+  },
   // Tools helper expanded below
   ...makeToolSet('Wooden', BlockId.OAK_PLANKS, ItemId.WOOD_PICKAXE, ItemId.WOOD_AXE, ItemId.WOOD_SHOVEL, ItemId.WOOD_SWORD),
   ...makeToolSet('Stone', BlockId.COBBLESTONE, ItemId.STONE_PICKAXE, ItemId.STONE_AXE, ItemId.STONE_SHOVEL, ItemId.STONE_SWORD),
@@ -116,6 +126,7 @@ export const SMELTING_RECIPES: Record<number, number> = {
   [ItemId.RAW_PORKCHOP]: ItemId.COOKED_PORKCHOP,
   [ItemId.RAW_MUTTON]: ItemId.COOKED_MUTTON,
   [ItemId.RAW_CHICKEN]: ItemId.COOKED_CHICKEN,
+  [ItemId.RAW_BEEF]: ItemId.COOKED_STEAK,
 };
 
 export function getRecipeIngredients(recipe: CraftingRecipe): Map<number, number> {

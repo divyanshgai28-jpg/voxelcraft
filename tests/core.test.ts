@@ -122,6 +122,14 @@ assert.equal(tableMatch?.result.id, BlockId.CRAFTING_TABLE);
 assert.equal(SMELTING_RECIPES[ItemId.RAW_PORKCHOP], ItemId.COOKED_PORKCHOP);
 assert.equal(SMELTING_RECIPES[ItemId.RAW_MUTTON], ItemId.COOKED_MUTTON);
 assert.equal(SMELTING_RECIPES[ItemId.RAW_CHICKEN], ItemId.COOKED_CHICKEN);
+assert.equal(SMELTING_RECIPES[ItemId.RAW_BEEF], ItemId.COOKED_STEAK);
+
+const bedMatch = matchCraftingGrid([
+  BlockId.WOOL_WHITE, BlockId.WOOL_WHITE, BlockId.WOOL_WHITE,
+  BlockId.OAK_PLANKS, BlockId.OAK_PLANKS, BlockId.OAK_PLANKS,
+  0, 0, 0,
+], 3);
+assert.equal(bedMatch?.result.id, BlockId.BED);
 
 const inv = createEmptyInventory();
 addItemToInventory(inv, BlockId.OAK_LOG, 2);
@@ -142,4 +150,13 @@ assert.ok(litChanges >= 1);
 assert.equal(furnace.output?.id, ItemId.IRON_INGOT);
 assert.equal(furnace.output?.count, 1);
 
-console.log('✅ All VoxelCraft v3.0 core tests passed!');
+// 7. Pending cross-chunk pruning keeps RAM bounded
+const genPrune = new WorldGenerator(777);
+const cOrigin = new Chunk(0, 0);
+genPrune.generateChunk(cOrigin, () => undefined);
+const pendingMap = (genPrune as unknown as { pendingBlocks: Map<string, unknown[]> }).pendingBlocks;
+pendingMap.set('50,50', [{ lx: 0, y: 70, lz: 0, id: BlockId.OAK_LEAVES, onlyIfAir: true }]);
+genPrune.prunePendingOutside(0, 0, 8);
+assert.equal(pendingMap.has('50,50'), false);
+
+console.log('✅ All VoxelCraft v4.0 core tests passed!');

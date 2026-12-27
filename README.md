@@ -1,35 +1,35 @@
-# VoxelCraft
+# VoxelCraft (v4.0)
 
-A Minecraft-style voxel sandbox game built with **TypeScript (strict) + Vite + Three.js (WebGL2)** and packaged as an offline **Android APK via Capacitor**, targeting tablets such as the **Samsung Galaxy Tab S10 FE**.
+A Minecraft-style voxel sandbox game built with **TypeScript (strict) + Vite + Three.js (WebGL2)** and packaged as an offline **Android APK via Capacitor**, tuned for mobile phones and tablets (e.g. **Samsung Galaxy Tab S10 FE**).
 
-## Features Implemented
-- **Decoupled Two-Loop Architecture:** 20 TPS fixed logic clock (furnaces, hunger, regen, day/night cycle, dropped items) + 60 Hz fixed physics loop (`dt <= 0.05s`) + smooth WebGL2 rendering.
-- **Chunk Engine & Petty Voxel Details:**
-  - Flat typed arrays (`Uint8Array(32768)` blocks + packed 4-bit skylight / 4-bit blocklight).
-  - Hidden-face culling + internal transparent face culling (water-to-water, glass-to-glass, ice-to-ice).
-  - **Per-vertex Ambient Occlusion (`0..3`)** with **quad diagonal flip** (`ao0 + ao2 > ao1 + ao3`) and directional face shading (`+Y: 1.0`, `±Z: 0.86`, `±X: 0.78`, `-Y: 0.55`).
-  - Procedural `16×16` pixel-art texture atlas (`256×256`, `NearestFilter`, `generateMipmaps = false`, `0.25 / atlasSize` UV inset).
-  - Negative-safe chunk coordinate helpers (`Math.floor(w / 16)` and `((Math.floor(w) % 16) + 16) % 16`).
-  - Immediate same-frame player edit rebuilds with chunk-border neighbor dirtying (`lx/lz ∈ {0, 15}`).
-  - Priority-sorted chunk streaming queue with explicit `geometry.dispose()` outside `renderDistance + 1`.
-- **Lighting, Sky & World Generation:**
-  - Dual-channel BFS skylight + warm-tinted blocklight (torches `14`, glowstone `15`, lit furnaces `13`, redstone ore `5`) with live shader day/night scaling.
-  - 20-minute day/night cycle with sun, moon, twinkling stars, flat pixel clouds, horizon fog, and blue underwater `FogExp2`.
-  - Deterministic seeded `Mulberry32` + 2D/3D Simplex noise with **4 biomes** (Plains, Forest, Desert, Mountains with snow ≥ Y=92), 3D caves, depth-banded ores, uneven bedrock (`Y=0..2`), cacti, and cross-chunk tree queue.
-- **Physics & Controls:**
-  - Separate-axis AABB collision (**Y → X → Z** with `0.0001` epsilon), **sneak edge-clamping**, `0.10s` coyote time, `0.10s` jump buffer, auto-jump, swimming buoyancy, sprint FOV kick (`75° → 85°`), Creative flight.
-  - Multi-touch `pointerId`-isolated virtual joystick (push rim to sprint), right-side drag look, quick tap place/interact, hold-to-break with circular progress ring, plus full desktop WASD + PointerLock fallback.
-- **Survival, Crafting, Furnace & Persistence:**
-  - 9-slot hotbar + 27-slot backpack, `2×2` & `3×3` crafting with one-tap touch recipe book, tool tiers & durability, background-ticking Furnace, spinning/merging/magnetizing dropped items, Health & Hunger, fall & cactus damage, Creative catalog.
-  - Delta-only IndexedDB auto-save every 30s and on `visibilitychange` / `pagehide` / Android pause, plus multi-world manager with JSON export/import.
-- **Android APK Polish:**
-  - Hardware-accelerated WebView, immersive fullscreen (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`), `FLAG_KEEP_SCREEN_ON`, `sensorLandscape`, hardware Back button pause handling, custom voxel grass-block launcher icon.
+- **Live Web Demo (GitHub Pages):** https://divyanshgai28-jpg.github.io/voxelcraft/
+- **Direct Android APK Download (v4.0.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v4.0.0/VoxelCraft-debug.apk
+
+## What's New in v4.0
+- **Memory & VRAM Optimizations (Mobile-First):**
+  - Chunk index buffers automatically use `Uint16BufferAttribute` whenever `vertCount <= 65,535` (cutting GPU index-buffer VRAM by 50%).
+  - Shared global `BoxGeometry` / `MeshLambertMaterial` pools for **mobs**, **particles** (recycled free-list capped at 72 active), **held arm/item cards**, and **dropped items** — zero per-entity GPU leaks.
+  - Cross-chunk `pendingBlocks` pruning (`prunePendingOutside`) bounds RAM while exploring far from spawn.
+  - Touch-device defaults tuned to `4`-chunk render distance (slider `2..8`), `1.25×` balanced pixel ratio cap, and `2` chunks/frame streaming budget.
+  - Live **F3 GPU/RAM diagnostics** (`Geo / Tex / JS Heap MB`) and full `dispose()` cleanup.
+- **New Gameplay & Polish:**
+  - **Cows** (brown/white spotted, horned) that drop **Raw Beef** → smelt in the Furnace into **Cooked Steak** (`+9` hunger).
+  - **Cozy Bed** inside the starter cabin (also craftable at a 3×3 Crafting Table with 3 White Wool + 3 Oak Planks): sleep at dusk/night to skip to dawn, restore health, and persist your respawn point.
+  - **Dynamic Rain weather** (`Clear` / `Rain: ON` toggle) with falling streaks, overcast sky/fog dimming, and hidden daytime pollen.
+  - **Water splashes**, **sprint dust puffs**, **held-item camera look sway**, top-center **Compass (`N/NE/E/...`)**, and **low-HP pulse / low-hunger shake** vital bar alerts.
+
+## Core Features
+- **Decoupled Two-Loop Engine:** 20 TPS fixed logic clock (furnaces, hunger, oxygen, day/night, drops) + 60 Hz fixed physics (`dt <= 0.05s`) + WebGL2 rendering.
+- **Terrain & Lighting:** Ridged-multifractal alpine mountains (snow up to `Y=116+`), cheese + spaghetti 3D caves, dedicated 3D ore channels (Coal, Iron, Gold, Redstone, Diamond), dual-channel BFS skylight + flickering torchlight, Rayleigh/Mie GLSL sky dome, waving foliage, and Fresnel water (`Shaders: ON/OFF` + `Dawn`/`Day`/`Golden`/`Night`).
+- **Survival & Controls:** Killable Sheep, Pigs, Chickens, Cows, and hostile Night Zombies; interactive `2×2`/`3×3` crafting grids + one-tap Recipe Book; Furnace smelting; `100dvh` responsive SVG Hearts/Drumsticks/Bubbles; `pointerId` multi-touch controls + WASD/PointerLock fallback; delta-only IndexedDB multi-world saves with JSON export/import.
+- **Android Shell:** Hardware-accelerated WebView, immersive fullscreen, `FLAG_KEEP_SCREEN_ON`, `sensorLandscape`, Back button handling, custom isometric grass-block launcher icon & splash screen.
 
 ## Building Locally
 ```bash
 npm install
 npm run build
+npm run test:core
 npx cap sync android
 cd android && ./gradlew assembleDebug
 ```
-The compiled APK is output at `android/app/build/outputs/apk/debug/app-debug.apk`.
+APKs are also compiled automatically in GitHub Actions (`.github/workflows/build-apk.yml`) on tagged releases (`v*`).

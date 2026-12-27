@@ -29,6 +29,9 @@ const NIGHT_SUN_COL = new THREE.Color('#7c9ce0');
 const DAY_AMB_COL = new THREE.Color('#8cb5e0');
 const SUNSET_AMB_COL = new THREE.Color('#5a6094');
 const NIGHT_AMB_COL = new THREE.Color('#142142');
+const WHITE_COL = new THREE.Color('#ffffff');
+const RAIN_ZENITH = new THREE.Color('#475769');
+const RAIN_HORIZON = new THREE.Color('#748596');
 
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
@@ -227,7 +230,7 @@ export class SkySystem {
   /**
    * dayTime: 0 = sunrise, 0.25 = noon, 0.5 = sunset, 0.75 = midnight
    */
-  update(dayTime: number, playerX: number, playerY: number, playerZ: number, dt: number, underwater: boolean): SkyState {
+  update(dayTime: number, playerX: number, playerY: number, playerZ: number, dt: number, underwater: boolean, raining = false): SkyState {
     const angle = dayTime * Math.PI * 2;
     this.state.sunAngle = angle;
 
@@ -251,6 +254,11 @@ export class SkySystem {
 
     this.tmpZenith.copy(NIGHT_ZENITH).lerp(DAY_ZENITH, daylight).lerp(SUNSET_ZENITH, sunsetBand * 0.45);
     this.tmpHorizon.copy(NIGHT_HORIZON).lerp(DAY_HORIZON, daylight).lerp(SUNSET_HORIZON, sunsetBand * 0.85);
+    if (raining && !underwater) {
+      const overcastMix = 0.62 * (0.35 + 0.65 * daylight);
+      this.tmpZenith.lerp(RAIN_ZENITH, overcastMix);
+      this.tmpHorizon.lerp(RAIN_HORIZON, overcastMix);
+    }
 
     this.state.sunColor.copy(NIGHT_SUN_COL).lerp(DAY_SUN_COL, daylight).lerp(SUNSET_SUN_COL, sunsetBand * 0.85);
     this.state.ambientColor.copy(NIGHT_AMB_COL).lerp(DAY_AMB_COL, daylight).lerp(SUNSET_AMB_COL, sunsetBand * 0.6);
@@ -273,14 +281,14 @@ export class SkySystem {
     this.domeMat.uniforms.uSunDir.value.copy(this.state.sunDir);
     this.domeMat.uniforms.uSunGlow.value.copy(this.state.sunColor);
     this.domeMat.uniforms.uMoonDir.value.copy(this.tmpMoonDir);
-    this.domeMat.uniforms.uSunset.value = sunsetBand;
+    this.domeMat.uniforms.uSunset.value = raining ? sunsetBand * 0.25 : sunsetBand;
     this.domeMat.uniforms.uDaylight.value = daylight;
     this.domeMat.uniforms.uUnderwater.value = underwater ? 1.0 : 0.0;
     this.domeMat.uniforms.uTime.value += dt;
 
-    this.sun.visible = !underwater && sy > -0.18;
-    this.moon.visible = !underwater && sy < 0.18;
-    (this.stars.material as THREE.PointsMaterial).opacity = underwater
+    this.sun.visible = !underwater && !raining && sy > -0.18;
+    this.moon.visible = !underwater && !raining && sy < 0.18;
+    (this.stars.material as THREE.PointsMaterial).opacity = underwater || raining
       ? 0
       : THREE.MathUtils.clamp(1 - daylight * 1.55, 0, 0.95);
     this.stars.rotation.z = angle * 0.12;
@@ -291,10 +299,10 @@ export class SkySystem {
     const snapZ = Math.floor(playerZ / 64) * 64;
     this.cloudGroup.position.set(snapX + (this.cloudDrift % 64) - 32, 0, snapZ);
 
-    this.cloudTopMat.color.copy(this.state.sunColor).lerp(new THREE.Color('#ffffff'), 0.25);
-    this.cloudTopMat.opacity = underwater ? 0.08 : 0.55 + 0.34 * daylight;
+    this.cloudTopMat.color.copy(this.state.sunColor).lerp(raining ? RAIN_HORIZON : WHITE_COL, raining ? 0.65 : 0.25);
+    this.cloudTopMat.opacity = underwater ? 0.08 : (raining ? 0.72 : 0.55) + 0.28 * daylight;
     this.cloudBotMat.color.copy(this.state.ambientColor).lerp(this.tmpHorizon, 0.35);
-    this.cloudBotMat.opacity = underwater ? 0.05 : 0.42 + 0.28 * daylight;
+    this.cloudBotMat.opacity = underwater ? 0.05 : (raining ? 0.65 : 0.42) + 0.26 * daylight;
 
     return this.state;
   }

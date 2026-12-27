@@ -273,6 +273,16 @@ export class WorldGenerator {
     chunk.lightDirty = true;
   }
 
+  /** Free pending cross-chunk entries far from loaded area so RAM stays bounded */
+  prunePendingOutside(pcx: number, pcz: number, maxRadius = 10): void {
+    for (const key of this.pendingBlocks.keys()) {
+      const [cx, cz] = key.split(',').map(Number);
+      if (Math.abs(cx - pcx) > maxRadius || Math.abs(cz - pcz) > maxRadius) {
+        this.pendingBlocks.delete(key);
+      }
+    }
+  }
+
   /** Dedicated 3D Simplex noise channels per ore type for balanced, discoverable vein clusters! */
   private pickSubsurfaceBlock(wx: number, y: number, wz: number): number {
     // Diamond (deepest, rare gleaming blue veins: Y 4..18)

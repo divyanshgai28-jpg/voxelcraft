@@ -18,11 +18,11 @@ export interface FurnaceState {
 }
 
 export interface GameSettings {
-  renderDistance: number; // 3..8
+  renderDistance: number; // 2..8
   sensitivity: number; // 0.4..2.5
   autoJump: boolean;
   fancyLeaves: boolean;
-  pixelRatioCap: number; // 1.0 | 1.5 | 2.0
+  pixelRatioCap: number; // 1.0 | 1.25 | 1.5 | 2.0
   volume: number; // 0..1
   showTouchControls: boolean;
   showF3: boolean;
@@ -35,11 +35,11 @@ const isTouchDevice =
   ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  renderDistance: 5,
+  renderDistance: isTouchDevice ? 4 : 5,
   sensitivity: 1.0,
   autoJump: true,
   fancyLeaves: true,
-  pixelRatioCap: 1.5,
+  pixelRatioCap: isTouchDevice ? 1.25 : 1.5,
   volume: 0.7,
   showTouchControls: isTouchDevice,
   showF3: false,
@@ -59,6 +59,9 @@ export interface PlayerSaveState {
   flying: boolean;
   selectedHotbar: number;
   inventory: (InventorySlot | null)[]; // 36 slots: 0-8 hotbar, 9-35 bag
+  spawnX?: number;
+  spawnY?: number;
+  spawnZ?: number;
 }
 
 export interface WorldMetadata {

@@ -515,6 +515,27 @@ export function createAtlas(): AtlasAssets {
     return [c[0], c[1], c[2], 205];
   });
 
+  // Row 4: Cozy Bed (crisp white pillow + quilted crimson blanket + oak frame)
+  drawTilePixels(ctx, Tile.BED_TOP, (x, y) => {
+    const frame = x === 0 || x === 15 || y === 0 || y === 15;
+    if (frame) return [132, 86, 46, 255];
+    if (y >= 1 && y <= 4) {
+      const p = (noise(67, x, y) - 0.5) * 12;
+      return [clampByte(242 + p), clampByte(240 + p), clampByte(234 + p), 255];
+    }
+    const quilt = (x + y) % 4 === 0 ? 0.9 : 1.04;
+    const c = shadeRgb(hexToRgb('#c8362e'), quilt, (noise(68, x, y) - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+  drawTilePixels(ctx, Tile.BED_SIDE, (x, y) => {
+    if (y <= 6) {
+      return y === 6 ? [154, 34, 30, 255] : [202, 54, 46, 255];
+    }
+    if (y <= 11) return [142, 96, 52, 255];
+    if ((x >= 1 && x <= 3) || (x >= 12 && x <= 14)) return [104, 68, 34, 255];
+    return [0, 0, 0, 0];
+  });
+
   // Main Three.js atlas texture (NearestFilter, NO mipmaps, SRGBColorSpace)
   const texture = new THREE.CanvasTexture(canvas);
   texture.magFilter = THREE.NearestFilter;
@@ -672,6 +693,12 @@ export function createAtlas(): AtlasAssets {
       sctx.fillStyle = '#f0ebe1'; sctx.fillRect(3, 10, 4, 3);
       sctx.fillStyle = raw ? '#f0b8b0' : '#b87432'; sctx.fillRect(5, 4, 7, 7);
       sctx.fillStyle = raw ? '#fce0dc' : '#dc9950'; sctx.fillRect(6, 5, 4, 4);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.RAW_BEEF || id === ItemId.COOKED_STEAK) {
+      const raw = id === ItemId.RAW_BEEF;
+      sctx.fillStyle = raw ? '#7a1f1f' : '#4a2614'; sctx.fillRect(3, 5, 10, 7);
+      sctx.fillStyle = raw ? '#c93838' : '#7d4425'; sctx.fillRect(4, 6, 8, 5);
+      sctx.fillStyle = raw ? '#f4c8c8' : '#a8673e'; sctx.fillRect(5, 6, 4, 2);
       ictx.drawImage(small, 0, 0, 32, 32);
     } else if (id === ItemId.ROTTEN_FLESH) {
       sctx.fillStyle = '#5e733b'; sctx.fillRect(4, 4, 8, 8);

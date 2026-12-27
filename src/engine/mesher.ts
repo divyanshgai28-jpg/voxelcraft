@@ -127,6 +127,7 @@ const makeBuffers = (): GeoBuffers => ({
 
 function buildBufferGeometry(buf: GeoBuffers): THREE.BufferGeometry | null {
   if (buf.positions.length === 0) return null;
+  const vertCount = buf.positions.length / 3;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(buf.normals, 3));
@@ -134,7 +135,11 @@ function buildBufferGeometry(buf: GeoBuffers): THREE.BufferGeometry | null {
   geo.setAttribute('aAoShade', new THREE.Float32BufferAttribute(buf.aoShade, 1));
   geo.setAttribute('aLight', new THREE.Float32BufferAttribute(buf.light, 2));
   geo.setAttribute('aFlags', new THREE.Float32BufferAttribute(buf.flags, 2));
-  geo.setIndex(buf.indices);
+  if (vertCount <= 65535) {
+    geo.setIndex(new THREE.Uint16BufferAttribute(buf.indices, 1));
+  } else {
+    geo.setIndex(new THREE.Uint32BufferAttribute(buf.indices, 1));
+  }
   geo.computeBoundingSphere();
   return geo;
 }

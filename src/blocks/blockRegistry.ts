@@ -67,6 +67,8 @@ export const enum Tile {
   GRASS_SNOW_SIDE_UNUSED = 61,
   SANDSTONE_BOTTOM = 62,
   ICE = 63,
+  BED_TOP = 64,
+  BED_SIDE = 65,
 }
 
 export const enum BlockId {
@@ -119,6 +121,7 @@ export const enum BlockId {
   STONE_BRICKS = 46,
   TNT = 47,
   ICE = 48,
+  BED = 49,
 }
 
 export type ToolCategory = 'none' | 'pickaxe' | 'axe' | 'shovel';
@@ -140,7 +143,7 @@ export interface BlockDef {
   dropItem: number; // 0 = no drop (ItemId matches BlockId for blocks < 200)
   dropCount: number;
   replaceable?: boolean;
-  interactive?: 'crafting_table' | 'furnace';
+  interactive?: 'crafting_table' | 'furnace' | 'bed';
   sound: BlockSoundGroup;
   tiles: {
     top: Tile;
@@ -417,6 +420,12 @@ export const BLOCK_DEFS: Record<number, BlockDef> = {
     lightAttenuate: 1,
     dropItem: 0,
   }),
+  [BlockId.BED]: {
+    ...fullCube(BlockId.BED, 'Cozy Bed', Tile.BED_SIDE, 0.8, 'axe', 'wool', '#c83a32', {
+      interactive: 'bed',
+    }),
+    tiles: { top: Tile.BED_TOP, bottom: Tile.OAK_PLANKS, side: Tile.BED_SIDE },
+  },
 };
 
 export function getBlockDef(id: number): BlockDef {

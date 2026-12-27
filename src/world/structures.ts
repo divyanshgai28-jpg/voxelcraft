@@ -143,7 +143,7 @@ export function buildStarterCabin(world: WorldManager, spawnX: number, spawnY: n
   put(-2, 0, -1, BlockId.CRAFTING_TABLE);
   put(-1, 0, -1, BlockId.FURNACE_LIT);
   put(1, 0, -1, BlockId.BOOKSHELF);
-  put(2, 0, 0, BlockId.WOOL_RED);
+  put(2, 0, 0, BlockId.BED);
 
   const torchPositions: Array<[number, number, number]> = [
     [cx - 2, baseY + 1, cz + 3],

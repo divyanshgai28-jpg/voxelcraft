@@ -270,6 +270,7 @@ export class WorldManager implements LightWorldAccess {
         this.chunks.delete(key);
       }
     }
+    this.generator.prunePendingOutside(pcx, pcz, unloadR + 2);
 
     return this.chunks.size;
   }

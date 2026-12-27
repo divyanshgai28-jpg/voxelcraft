@@ -73,6 +73,8 @@ export class UIManager {
   private itemLabelEl: HTMLElement | null = null;
   private targetLabelEl: HTMLElement | null = null;
   private shaderPillEl: HTMLElement | null = null;
+  private rainPillEl: HTMLElement | null = null;
+  private compassEl: HTMLElement | null = null;
   private itemLabelTimer: number | null = null;
   private hotbarSlotEls: HTMLButtonElement[] = [];
   private sneakBtnEl: HTMLElement | null = null;
@@ -170,6 +172,11 @@ export class UIManager {
       this.targetLabelEl.textContent = snap.targetLabel;
       this.targetLabelEl.style.opacity = snap.targetLabel ? '1' : '0';
     }
+    if (this.compassEl) this.compassEl.textContent = snap.compass;
+    if (this.rainPillEl) {
+      this.rainPillEl.classList.toggle('rain-active', snap.raining);
+      this.rainPillEl.textContent = snap.raining ? 'Rain: ON' : 'Clear';
+    }
 
     // Active time-of-day pill highlight
     const t = snap.dayTime;
@@ -182,11 +189,13 @@ export class UIManager {
       const hr = Math.floor(((snap.dayTime + 0.25) % 1) * 24);
       const min = Math.floor((((snap.dayTime + 0.25) % 1) * 24 - hr) * 60);
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+      const memStr = snap.heapMB !== null ? ` | Heap: ${snap.heapMB.toFixed(0)}MB` : '';
       this.f3El.innerHTML =
-        `<b>VoxelCraft v3.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
-        `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)}<br>` +
-        `Biome: ${snap.biome} | Time: ${clock}<br>` +
-        `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight}${snap.flying ? ' | FLY' : ''}${snap.sneaking ? ' | SNEAK' : ''}`;
+        `<b>VoxelCraft v4.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)} (${snap.compass})<br>` +
+        `Biome: ${snap.biome} | Time: ${clock}${snap.raining ? ' | Rain' : ''}<br>` +
+        `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight}${snap.flying ? ' | FLY' : ''}${snap.sneaking ? ' | SNEAK' : ''}<br>` +
+        `GPU Geo: ${snap.gpuGeometries} / Tex: ${snap.gpuTextures}${memStr}`;
     }
 
     if (this.vitalsWrap) this.vitalsWrap.style.display = snap.mode === 'survival' ? 'flex' : 'none';
@@ -195,6 +204,7 @@ export class UIManager {
     if (snap.mode !== this.lastMode || snap.health !== this.lastHealth) {
       this.lastHealth = snap.health;
       if (this.heartsEl) {
+        this.heartsEl.classList.toggle('low-hp', snap.health > 0 && snap.health <= 6);
         let html = '';
         for (let i = 0; i < 10; i++) {
           const st = snap.health >= (i + 1) * 2 ? 'full' : snap.health === i * 2 + 1 ? 'half' : 'empty';
@@ -206,6 +216,7 @@ export class UIManager {
     if (snap.mode !== this.lastMode || snap.hunger !== this.lastHunger) {
       this.lastHunger = snap.hunger;
       if (this.hungerEl) {
+        this.hungerEl.classList.toggle('low-food', snap.hunger <= 6);
         let html = '';
         for (let i = 0; i < 10; i++) {
           const st = snap.hunger >= (i + 1) * 2 ? 'full' : snap.hunger === i * 2 + 1 ? 'half' : 'empty';
@@ -329,7 +340,7 @@ export class UIManager {
 
       <div class="vc-menu-footer">
         <span><b>Move</b> WASD / Joystick • <b>Hunt/Mine</b> Click / Hold • <b>Place/Eat/Craft</b> Right-Click / Tap • <b>Bag</b> E</span>
-        <span>VoxelCraft v3.0 · Vibrant Shaders</span>
+        <span>VoxelCraft v4.0 · Memory-Lean & Shaders</span>
       </div>
     `;
 
@@ -451,6 +462,12 @@ export class UIManager {
     this.lastTargetLabel = '';
     this.root.appendChild(targetPill);
 
+    const compass = document.createElement('div');
+    compass.className = 'hud-compass';
+    compass.textContent = 'N';
+    this.compassEl = compass;
+    this.root.appendChild(compass);
+
     const demoBar = document.createElement('div');
     demoBar.className = 'hud-demo-bar';
     const presets: Array<['dawn' | 'day' | 'golden' | 'night', string]> = [
@@ -467,6 +484,16 @@ export class UIManager {
       this.timePillEls[id] = btn;
       demoBar.appendChild(btn);
     }
+    const rainBtn = document.createElement('button');
+    rainBtn.className = 'demo-pill';
+    rainBtn.textContent = 'Clear';
+    rainBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      this.game.toggleRain();
+    });
+    this.rainPillEl = rainBtn;
+    demoBar.appendChild(rainBtn);
+
     const shaderBtn = document.createElement('button');
     shaderBtn.className = `demo-pill ${this.settings.shadersEnabled ? 'active' : ''}`;
     shaderBtn.textContent = this.settings.shadersEnabled ? 'Shaders: ON' : 'Shaders: OFF';
@@ -623,7 +650,7 @@ export class UIManager {
       <h1 class="vc-death-title">You Died!</h1>
       <p class="vc-death-sub">${escapeHtml(this.lastDeathReason || 'Out of health')}</p>
       <div style="display:flex;flex-direction:column;gap:10px;align-items:center;">
-        <button id="btn-respawn" class="vc-btn primary hero-btn">Respawn at Cabin</button>
+        <button id="btn-respawn" class="vc-btn primary hero-btn">Respawn at Bed / Cabin</button>
         <button id="btn-dead-title" class="vc-btn hero-btn">Title Screen</button>
       </div>
     `;
@@ -932,7 +959,7 @@ export class UIManager {
         <div class="settings-grid">
           <label class="setting-item">
             <span>Render Distance: <b id="lbl-rd">${s.renderDistance}</b> chunks</span>
-            <input id="set-rd" type="range" min="3" max="8" step="1" value="${s.renderDistance}" />
+            <input id="set-rd" type="range" min="2" max="8" step="1" value="${s.renderDistance}" />
           </label>
           <label class="setting-item">
             <span>Look Sensitivity: <b id="lbl-sens">${s.sensitivity.toFixed(1)}</b>×</span>
@@ -943,9 +970,10 @@ export class UIManager {
             <input id="set-vol" type="range" min="0" max="1" step="0.05" value="${s.volume}" />
           </label>
           <label class="setting-item">
-            <span>Pixel Ratio Cap (Battery/FPS)</span>
+            <span>Pixel Ratio Cap (Battery/RAM)</span>
             <select id="set-dpr" class="vc-select">
-              <option value="1" ${s.pixelRatioCap === 1 ? 'selected' : ''}>1.0× (Fastest)</option>
+              <option value="1" ${s.pixelRatioCap === 1 ? 'selected' : ''}>1.0× (Lowest RAM / Fastest)</option>
+              <option value="1.25" ${s.pixelRatioCap === 1.25 ? 'selected' : ''}>1.25× (Mobile Balanced)</option>
               <option value="1.5" ${s.pixelRatioCap === 1.5 ? 'selected' : ''}>1.5× (Recommended)</option>
               <option value="2" ${s.pixelRatioCap === 2 ? 'selected' : ''}>2.0× (Sharpest)</option>
             </select>
