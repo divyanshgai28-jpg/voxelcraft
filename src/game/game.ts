@@ -63,8 +63,11 @@ export interface HudSnapshot {
   flying: boolean;
   sneaking: boolean;
   sprinting: boolean;
+  underwater: boolean;
   mode: GameMode;
   selectedHotbar: number;
+  selectedItemName: string;
+  selectedSwitchSeq: number;
   inventory: (InventorySlot | null)[];
   target: RaycastHit;
   breakProgress: number;
@@ -97,9 +100,16 @@ export class VoxelCraftGame {
   private selectionBox: THREE.LineSegments;
   private crackMesh: THREE.Mesh;
   private crackMat: THREE.MeshBasicMaterial;
-  private heldMesh: THREE.Mesh;
+  private heldGroup = new THREE.Group();
+  private heldBlockMat: THREE.MeshBasicMaterial;
+  private heldBlockGeoCache = new Map<number, THREE.BufferGeometry>();
+  private iconTexCache = new Map<number, THREE.Texture>();
+  private dropGeoCache = new Map<number, THREE.BufferGeometry>();
+  private heldBasePos = new THREE.Vector3(0.42, -0.32, -0.58);
 
   private world: WorldManager | null = null;
+  private panoramaWorld: WorldManager | null = null;
+  private panoramaCenter = { x: 0.5, y: 74, z: 0.5 };
   private meta: WorldMetadata | null = null;
   private settings: GameSettings = { ...DEFAULT_SETTINGS };
 
@@ -109,6 +119,7 @@ export class VoxelCraftGame {
   private hunger = 20;
   private saturation = 5;
   private selectedHotbar = 0;
+  private selectedSwitchSeq = 0;
   private inventory: (InventorySlot | null)[] = createEmptyInventory();
 
   private furnaces = new Map<string, FurnaceState>();
@@ -141,8 +152,6 @@ export class VoxelCraftGame {
   private breakCooldown = 0;
   private placeCooldown = 0;
   private swingTime = 0;
-  private lastDropSpawnColor = new Map<number, THREE.MeshBasicMaterial>();
-  private sharedDropGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
 
   private cachedLookDir = new THREE.Vector3();
   private readonly onResizeBound = () => this.handleResize();
@@ -173,6 +182,13 @@ export class VoxelCraftGame {
     this.sky = new SkySystem(this.scene);
     this.particles = new ParticleSystem(this.scene);
 
+    this.heldBlockMat = new THREE.MeshBasicMaterial({
+      map: this.atlas.texture,
+      vertexColors: true,
+      alphaTest: 0.45,
+      side: THREE.FrontSide,
+    });
+
     // Anti-z-fighting 1.003 selection wireframe
     const boxGeo = new THREE.BoxGeometry(SELECTION_BOX_SCALE, SELECTION_BOX_SCALE, SELECTION_BOX_SCALE);
     const edges = new THREE.EdgesGeometry(boxGeo);
@@ -197,14 +213,10 @@ export class VoxelCraftGame {
     this.crackMesh.renderOrder = 3;
     this.scene.add(this.crackMesh);
 
-    // Minimal first-person held block/hand preview
-    this.heldMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.18, 0.18),
-      new THREE.MeshBasicMaterial({ color: 0xdcb490 }),
-    );
-    this.heldMesh.position.set(0.42, -0.32, -0.58);
-    this.heldMesh.rotation.set(0.28, -0.55, 0.08);
-    this.camera.add(this.heldMesh);
+    // First-person textured held block/item/hand container
+    this.heldGroup.position.copy(this.heldBasePos);
+    this.heldGroup.visible = false;
+    this.camera.add(this.heldGroup);
 
     this.input = new InputManager(canvas, {
       onPlaceOrInteract: () => this.tryPlaceOrInteract(),
@@ -233,10 +245,28 @@ export class VoxelCraftGame {
     this.settings = await this.storage.loadSettings();
     this.applySettings(this.settings, false);
     this.hooks.onSettingsLoaded(this.settings);
+    this.ensurePanoramaWorld();
     const worlds = await this.storage.listWorlds();
     this.hooks.onWorldListReady(worlds);
     this.lastFrameMs = performance.now();
     this.rafId = requestAnimationFrame((t) => this.loop(t));
+  }
+
+  /** Lightweight living 3D showcase landscape for the app title screen */
+  private ensurePanoramaWorld(): void {
+    if (this.panoramaWorld) return;
+    this.panoramaWorld = new WorldManager(202607, this.scene, this.materials, this.atlas.tileUV);
+    this.panoramaWorld.setFancyLeaves(true);
+    const spawn = this.panoramaWorld.findSafeSpawn();
+    this.panoramaCenter = { x: spawn.x, y: Math.max(70, spawn.y + 8), z: spawn.z };
+    this.panoramaWorld.updateStreaming(spawn.x, spawn.z, 3, 40);
+  }
+
+  private disposePanoramaWorld(): void {
+    if (this.panoramaWorld) {
+      this.panoramaWorld.disposeAll();
+      this.panoramaWorld = null;
+    }
   }
 
   private freshPhysics(x: number, y: number, z: number): PhysicsState {
@@ -257,6 +287,62 @@ export class VoxelCraftGame {
       eyeHeight: 1.62,
       bobPhase: 0,
     };
+  }
+
+  private buildMiniBlockGeometry(blockId: number, size: number): THREE.BufferGeometry {
+    const def = getBlockDef(blockId);
+    const half = size / 2;
+    const faces: Array<{
+      tile: number;
+      shade: number;
+      pts: [[number, number, number], [number, number, number], [number, number, number], [number, number, number]];
+    }> = [
+      { tile: def.tiles.top, shade: 1.0, pts: [[-half, half, half], [half, half, half], [half, half, -half], [-half, half, -half]] },
+      { tile: def.tiles.bottom, shade: 0.6, pts: [[-half, -half, -half], [half, -half, -half], [half, -half, half], [-half, -half, half]] },
+      { tile: def.tiles.side, shade: 0.78, pts: [[half, -half, half], [half, -half, -half], [half, half, -half], [half, half, half]] },
+      { tile: def.tiles.side, shade: 0.78, pts: [[-half, -half, -half], [-half, -half, half], [-half, half, half], [-half, half, -half]] },
+      { tile: def.tiles.front ?? def.tiles.side, shade: 0.9, pts: [[-half, -half, half], [half, -half, half], [half, half, half], [-half, half, half]] },
+      { tile: def.tiles.side, shade: 0.86, pts: [[half, -half, -half], [-half, -half, -half], [-half, half, -half], [half, half, -half]] },
+    ];
+    const pos: number[] = [];
+    const uvArr: number[] = [];
+    const cols: number[] = [];
+    const idx: number[] = [];
+    for (const f of faces) {
+      const uv = this.atlas.tileUV(f.tile);
+      const uvs: ReadonlyArray<[number, number]> = [[uv.u0, uv.v1], [uv.u1, uv.v1], [uv.u1, uv.v0], [uv.u0, uv.v0]];
+      const base = pos.length / 3;
+      for (let v = 0; v < 4; v++) {
+        pos.push(f.pts[v][0], f.pts[v][1], f.pts[v][2]);
+        uvArr.push(uvs[v][0], uvs[v][1]);
+        cols.push(f.shade, f.shade, f.shade);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    geo.setIndex(idx);
+    return geo;
+  }
+
+  private getIconTexture(itemId: number): THREE.Texture {
+    let tex = this.iconTexCache.get(itemId);
+    if (!tex) {
+      const img = new Image();
+      img.src = this.atlas.iconDataUrl(itemId);
+      tex = new THREE.Texture(img);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      img.onload = () => {
+        tex!.needsUpdate = true;
+      };
+      this.iconTexCache.set(itemId, tex);
+    }
+    return tex;
   }
 
   getSettings(): GameSettings {
@@ -299,6 +385,7 @@ export class VoxelCraftGame {
 
   async createAndPlayWorld(name: string, seed: number, mode: GameMode): Promise<void> {
     this.audio.unlock();
+    this.disposePanoramaWorld();
     const id = `w_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const meta: WorldMetadata = {
       id,
@@ -307,7 +394,7 @@ export class VoxelCraftGame {
       mode,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      dayTime: 0.22, // crisp morning sunlight
+      dayTime: 0.22,
     };
 
     this.disposeWorldScene();
@@ -323,9 +410,9 @@ export class VoxelCraftGame {
     this.hunger = 20;
     this.saturation = 5;
     this.selectedHotbar = 0;
+    this.selectedSwitchSeq++;
     this.inventory = createEmptyInventory();
 
-    // Helpful starter kit
     if (mode === 'creative') {
       this.inventory[0] = { id: BlockId.GRASS, count: 64 };
       this.inventory[1] = { id: BlockId.OAK_PLANKS, count: 64 };
@@ -340,15 +427,14 @@ export class VoxelCraftGame {
     } else {
       this.inventory[0] = { id: BlockId.TORCH, count: 8 };
       this.inventory[1] = { id: BlockId.OAK_PLANKS, count: 8 };
-      this.inventory[2] = { id: 207, count: 4 }; // apples
+      this.inventory[2] = { id: 207, count: 4 };
     }
 
-    // Pre-generate immediate spawn area synchronously so frame 1 looks rich!
     this.updateHeldPreview();
     this.world.updateStreaming(spawn.x, spawn.z, Math.min(3, this.settings.renderDistance), 64);
     await this.saveCurrentWorld();
     this.setUiMode('playing');
-    this.hooks.onToast(`Created "${meta.name}"`);
+    this.hooks.onToast(`Welcome to "${meta.name}"`);
   }
 
   async loadAndPlayWorld(worldId: string): Promise<void> {
@@ -359,6 +445,7 @@ export class VoxelCraftGame {
       return;
     }
 
+    this.disposePanoramaWorld();
     this.disposeWorldScene();
     this.meta = data.meta;
     this.world = new WorldManager(data.meta.seed, this.scene, this.materials, this.atlas.tileUV);
@@ -385,6 +472,7 @@ export class VoxelCraftGame {
       this.physics = this.freshPhysics(spawn.x, spawn.y, spawn.z);
     }
 
+    this.selectedSwitchSeq++;
     this.updateHeldPreview();
     this.world.updateStreaming(this.physics.x, this.physics.z, Math.min(3, this.settings.renderDistance), 64);
     this.setUiMode('playing');
@@ -439,6 +527,7 @@ export class VoxelCraftGame {
     await this.saveCurrentWorld();
     this.disposeWorldScene();
     this.meta = null;
+    this.ensurePanoramaWorld();
     this.setUiMode('title');
     const worlds = await this.storage.listWorlds();
     this.hooks.onWorldListReady(worlds);
@@ -452,15 +541,16 @@ export class VoxelCraftGame {
     this.drops = [];
     this.selectionBox.visible = false;
     this.crackMesh.visible = false;
+    this.heldGroup.visible = false;
   }
 
   setUiMode(mode: UIMode): void {
     this.uiMode = mode;
     this.input.setActive(mode === 'playing');
+    this.heldGroup.visible = mode === 'playing' && this.world !== null;
     this.hooks.onModeChange(mode);
   }
 
-  /** Android hardware Back button & Escape handling */
   handleBackAction(): boolean {
     if (this.uiMode === 'playing') {
       this.setUiMode('pause');
@@ -469,7 +559,7 @@ export class VoxelCraftGame {
     }
     if (this.uiMode === 'inventory' || this.uiMode === 'crafting_table' || this.uiMode === 'furnace' || this.uiMode === 'creative' || this.uiMode === 'settings' || this.uiMode === 'pause') {
       this.activeFurnaceKey = null;
-      this.setUiMode('playing');
+      this.setUiMode(this.world ? 'playing' : 'title');
       return true;
     }
     return false;
@@ -486,7 +576,11 @@ export class VoxelCraftGame {
   }
 
   selectHotbar(index: number): void {
-    this.selectedHotbar = ((index % 9) + 9) % 9;
+    const next = ((index % 9) + 9) % 9;
+    if (next !== this.selectedHotbar) {
+      this.selectedHotbar = next;
+      this.selectedSwitchSeq++;
+    }
     this.updateHeldPreview();
   }
 
@@ -519,28 +613,65 @@ export class VoxelCraftGame {
     const def = getItemDef(itemId);
     const slot: InventorySlot = { id: itemId, count: def.maxStack, durability: def.maxDurability };
     this.inventory[this.selectedHotbar] = slot;
+    this.selectedSwitchSeq++;
     this.audio.playClick();
     this.updateHeldPreview();
   }
 
   private updateHeldPreview(): void {
+    while (this.heldGroup.children.length > 0) {
+      this.heldGroup.remove(this.heldGroup.children[0]);
+    }
     const slot = this.inventory[this.selectedHotbar];
-    const mat = this.heldMesh.material as THREE.MeshBasicMaterial;
     if (!slot) {
-      this.heldMesh.scale.set(0.55, 0.95, 0.55);
-      mat.color.set('#dcb490');
-    } else if (slot.id < 200) {
-      this.heldMesh.scale.set(0.95, 0.95, 0.95);
-      mat.color.set(getBlockDef(slot.id).particleColor);
+      // Sleek voxel adventurer arm + blue sleeve cuff
+      const arm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.28, 0.11),
+        new THREE.MeshBasicMaterial({ color: 0xdfb28b }),
+      );
+      arm.rotation.set(0.35, -0.3, 0.22);
+      const sleeve = new THREE.Mesh(
+        new THREE.BoxGeometry(0.125, 0.12, 0.125),
+        new THREE.MeshBasicMaterial({ color: 0x2d749c }),
+      );
+      sleeve.position.set(0, -0.14, 0);
+      arm.add(sleeve);
+      this.heldBasePos.set(0.42, -0.31, -0.54);
+      this.heldGroup.position.copy(this.heldBasePos);
+      this.heldGroup.add(arm);
+      return;
+    }
+
+    const def = getBlockDef(slot.id);
+    if (slot.id < 200 && def.shape !== 'cross' && def.shape !== 'torch') {
+      let geo = this.heldBlockGeoCache.get(slot.id);
+      if (!geo) {
+        geo = this.buildMiniBlockGeometry(slot.id, 0.22);
+        this.heldBlockGeoCache.set(slot.id, geo);
+      }
+      const mesh = new THREE.Mesh(geo, this.heldBlockMat);
+      mesh.rotation.set(0.28, -0.68, 0.08);
+      this.heldBasePos.set(0.42, -0.3, -0.58);
+      this.heldGroup.position.copy(this.heldBasePos);
+      this.heldGroup.add(mesh);
     } else {
-      this.heldMesh.scale.set(0.28, 0.95, 0.28);
-      mat.color.set('#cfd8e0');
+      // Crisp pixel-art card for tools, torches, plants, and food
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.getIconTexture(slot.id),
+        transparent: true,
+        alphaTest: 0.3,
+        side: THREE.DoubleSide,
+      });
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), mat);
+      card.rotation.set(0.1, -0.45, -0.12);
+      this.heldBasePos.set(0.4, -0.26, -0.54);
+      this.heldGroup.position.copy(this.heldBasePos);
+      this.heldGroup.add(card);
     }
   }
 
   private spawnDrop(itemId: number, count: number, wx: number, wy: number, wz: number): void {
     if (itemId <= 0 || count <= 0) return;
-    // Try merging with existing nearby drop first
     for (const d of this.drops) {
       if (d.itemId === itemId && d.count < 64 && Math.hypot(d.x - wx, d.y - wy, d.z - wz) < 1.2) {
         const take = Math.min(count, 64 - d.count);
@@ -550,13 +681,24 @@ export class VoxelCraftGame {
       }
     }
     const id = this.nextDropId++;
-    const color = itemId < 200 ? getBlockDef(itemId).particleColor : '#d9dfe6';
-    let mat = this.lastDropSpawnColor.get(itemId);
-    if (!mat) {
-      mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color) });
-      this.lastDropSpawnColor.set(itemId, mat);
+    let mesh: THREE.Mesh;
+    const def = getBlockDef(itemId);
+    if (itemId < 200 && def.shape !== 'cross' && def.shape !== 'torch') {
+      let geo = this.dropGeoCache.get(itemId);
+      if (!geo) {
+        geo = this.buildMiniBlockGeometry(itemId, 0.28);
+        this.dropGeoCache.set(itemId, geo);
+      }
+      mesh = new THREE.Mesh(geo, this.heldBlockMat);
+    } else {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.getIconTexture(itemId),
+        transparent: true,
+        alphaTest: 0.3,
+        side: THREE.DoubleSide,
+      });
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), mat);
     }
-    const mesh = new THREE.Mesh(this.sharedDropGeo, mat);
     mesh.position.set(wx, wy, wz);
     this.scene.add(mesh);
     this.dropMeshes.set(id, mesh);
@@ -602,7 +744,6 @@ export class VoxelCraftGame {
     if (!this.world || !this.meta || this.uiMode !== 'playing') return;
     this.swingTime = 0.2;
 
-    // 1. Check food eating if holding food and hungry
     const slot = this.inventory[this.selectedHotbar];
     if (slot && !this.target.hit) {
       const itemDef = getItemDef(slot.id);
@@ -614,7 +755,6 @@ export class VoxelCraftGame {
 
     if (!this.target.hit) return;
 
-    // 2. Interactive blocks (Crafting table / Furnace) when not sneaking
     const hitDef = getBlockDef(this.target.blockId);
     if (hitDef.interactive && !this.physics.sneaking) {
       this.audio.playClick();
@@ -636,7 +776,6 @@ export class VoxelCraftGame {
       }
     }
 
-    // 3. Eat food if holding food and not targeting interactive block
     if (slot) {
       const itemDef = getItemDef(slot.id);
       if (itemDef.foodRestore && this.hunger < 20) {
@@ -648,7 +787,6 @@ export class VoxelCraftGame {
       return;
     }
 
-    // 4. Place block (replace grass/air directly, otherwise adjacent via normal)
     const tx = hitDef.replaceable ? this.target.x : this.target.x + this.target.nx;
     const ty = hitDef.replaceable ? this.target.y : this.target.y + this.target.ny;
     const tz = hitDef.replaceable ? this.target.z : this.target.z + this.target.nz;
@@ -657,7 +795,6 @@ export class VoxelCraftGame {
     if (!isBlockReplaceable(existing)) return;
 
     const placeDef = getBlockDef(slot.id);
-    // Mandatory anti-suffocation placement check
     if (placeDef.solid && blockIntersectsPlayer(tx, ty, tz, this.physics.x, this.physics.y, this.physics.z)) {
       return;
     }
@@ -745,10 +882,8 @@ export class VoxelCraftGame {
   private stepLogicTick(): void {
     if (!this.world || !this.meta || this.uiMode !== 'playing') return;
 
-    // 20-minute day/night cycle
     this.meta.dayTime = (this.meta.dayTime + LOGIC_DT / DAY_LENGTH_SECONDS) % 1;
 
-    // Background-ticking furnaces
     for (const f of this.furnaces.values()) {
       tickFurnace(f, (lit) => {
         const [fx, fy, fz] = f.key.split(',').map(Number);
@@ -759,7 +894,6 @@ export class VoxelCraftGame {
       });
     }
 
-    // Cactus damage
     if (this.physics.touchingCactus) {
       this.cactusCooldown -= LOGIC_DT;
       if (this.cactusCooldown <= 0) {
@@ -770,7 +904,6 @@ export class VoxelCraftGame {
       this.cactusCooldown = 0;
     }
 
-    // Survival hunger & regen
     if (this.meta.mode === 'survival') {
       if (this.hungerMoveAcc >= 14) {
         this.hungerMoveAcc = 0;
@@ -784,7 +917,6 @@ export class VoxelCraftGame {
       }
     }
 
-    // Dropped item physics, despawn, and player magnet pickup
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       d.age += LOGIC_DT;
@@ -798,7 +930,6 @@ export class VoxelCraftGame {
 
       const dist = Math.hypot(this.physics.x - d.x, this.physics.y + 0.9 - d.y, this.physics.z - d.z);
       if (d.pickupDelay <= 0 && dist < 2.4) {
-        // Magnet pull
         const pull = 0.35;
         d.x += (this.physics.x - d.x) * pull;
         d.y += (this.physics.y + 0.9 - d.y) * pull;
@@ -817,7 +948,6 @@ export class VoxelCraftGame {
           }
         }
       } else {
-        // Simple gravity & floor settle
         d.vy -= 14 * LOGIC_DT;
         const ny = d.y + d.vy * LOGIC_DT;
         if (getBlockDef(this.world.getBlock(Math.floor(d.x), Math.floor(ny - 0.15), Math.floor(d.z))).solid) {
@@ -867,14 +997,12 @@ export class VoxelCraftGame {
     }
 
     if (this.world && this.meta) {
-      // Camera rotation immediately from input delta (silky smooth 60+ fps!)
       if (this.uiMode === 'playing') {
         const look = this.input.consumeLookDelta();
         this.physics.yaw += look.dyaw;
         this.physics.pitch = InputManager.clampPitch(this.physics.pitch + look.dpitch);
         this.input.updateCombinedMovement();
 
-        // Fixed 60 Hz physics accumulator
         this.physicsAcc += dt;
         while (this.physicsAcc >= PHYSICS_DT) {
           stepPhysics(
@@ -906,7 +1034,6 @@ export class VoxelCraftGame {
           this.physicsAcc -= PHYSICS_DT;
         }
 
-        // Footsteps & hunger tracking
         const hSpd = Math.hypot(this.physics.vx, this.physics.vz);
         if (this.physics.onGround && !this.physics.flying && hSpd > 0.6) {
           this.stepDistAcc += hSpd * dt;
@@ -918,14 +1045,12 @@ export class VoxelCraftGame {
           }
         }
 
-        // 20 TPS decoupled logic clock
         this.logicAcc += dt;
         while (this.logicAcc >= LOGIC_DT) {
           this.stepLogicTick();
           this.logicAcc -= LOGIC_DT;
         }
 
-        // Auto-save every 30s
         this.autoSaveTimer += dt * 1000;
         if (this.autoSaveTimer >= AUTOSAVE_INTERVAL_MS) {
           this.autoSaveTimer = 0;
@@ -933,7 +1058,6 @@ export class VoxelCraftGame {
         }
       }
 
-      // Sync camera with head bob & sprint FOV kick
       const bobY = Math.sin(this.physics.bobPhase) * 0.045;
       const bobX = Math.cos(this.physics.bobPhase * 0.5) * 0.025;
       this.camera.position.set(
@@ -949,18 +1073,25 @@ export class VoxelCraftGame {
         this.camera.updateProjectionMatrix();
       }
 
-      // Held item swing animation
+      // First-person swing & walk bob
       if (this.swingTime > 0) {
         this.swingTime = Math.max(0, this.swingTime - dt);
         const s = Math.sin((this.swingTime / 0.2) * Math.PI);
-        this.heldMesh.rotation.x = 0.25 - s * 0.7;
-        this.heldMesh.position.y = -0.34 - s * 0.08;
+        this.heldGroup.rotation.set(-s * 0.55, s * 0.25, -s * 0.25);
+        this.heldGroup.position.set(
+          this.heldBasePos.x - s * 0.06,
+          this.heldBasePos.y - s * 0.08,
+          this.heldBasePos.z - s * 0.04,
+        );
       } else {
-        this.heldMesh.rotation.x = 0.25;
-        this.heldMesh.position.y = -0.34 + bobY * 0.35;
+        this.heldGroup.rotation.set(0, 0, 0);
+        this.heldGroup.position.set(
+          this.heldBasePos.x + bobX * 0.5,
+          this.heldBasePos.y + bobY * 0.35,
+          this.heldBasePos.z,
+        );
       }
 
-      // DDA voxel raycast from eye
       this.camera.getWorldDirection(this.cachedLookDir);
       this.target = raycastVoxel(
         this.camera.position.x,
@@ -973,14 +1104,11 @@ export class VoxelCraftGame {
         MAX_REACH,
       );
 
-      if (this.target.hit && this.uiMode === 'playing') {
-        this.selectionBox.visible = true;
+      this.selectionBox.visible = this.target.hit && this.uiMode === 'playing';
+      if (this.selectionBox.visible) {
         this.selectionBox.position.set(this.target.x + 0.5, this.target.y + 0.5, this.target.z + 0.5);
-      } else {
-        this.selectionBox.visible = false;
       }
 
-      // Cooldowns & continuous breaking/bridge-placing
       this.breakCooldown = Math.max(0, this.breakCooldown - dt);
       this.placeCooldown = Math.max(0, this.placeCooldown - dt);
       this.hurtFlash = Math.max(0, this.hurtFlash - dt);
@@ -1012,7 +1140,6 @@ export class VoxelCraftGame {
         this.tryPlaceOrInteract();
       }
 
-      // Crack stage overlay 0..9
       if (this.target.hit && this.breakProgress > 0.02) {
         const stage = Math.min(9, Math.floor(this.breakProgress * 10));
         this.crackMat.map = this.atlas.crackTextures[stage];
@@ -1023,10 +1150,7 @@ export class VoxelCraftGame {
         this.crackMesh.visible = false;
       }
 
-      // Stream & dispose chunks (max 3/frame nearest-first)
       const chunksLoaded = this.world.updateStreaming(this.physics.x, this.physics.z, this.settings.renderDistance, 3);
-
-      // Update sky, clouds, fog, and chunk shader uniforms
       const skyState = this.sky.update(
         this.meta.dayTime,
         this.physics.x,
@@ -1051,13 +1175,13 @@ export class VoxelCraftGame {
 
       this.particles.update(dt);
 
-      // Emit throttled HUD updates (~20 Hz)
       this.hudEmitTimer += dt;
       if (this.hudEmitTimer >= 0.05) {
         this.hudEmitTimer = 0;
         const bx = Math.floor(this.physics.x);
         const by = Math.floor(this.physics.y);
         const bz = Math.floor(this.physics.z);
+        const selSlot = this.inventory[this.selectedHotbar];
         this.hooks.onHudUpdate({
           fps: this.currentFps,
           x: this.physics.x,
@@ -1073,8 +1197,11 @@ export class VoxelCraftGame {
           flying: this.physics.flying,
           sneaking: this.physics.sneaking,
           sprinting: this.physics.sprinting,
+          underwater: this.physics.headUnderwater,
           mode: this.meta.mode,
           selectedHotbar: this.selectedHotbar,
+          selectedItemName: selSlot ? getItemDef(selSlot.id).name : '',
+          selectedSwitchSeq: this.selectedSwitchSeq,
           inventory: this.inventory,
           target: this.target,
           breakProgress: this.breakProgress,
@@ -1083,11 +1210,32 @@ export class VoxelCraftGame {
         });
       }
     } else {
-      // Gentle rotating ambient showcase sky on title screen
-      this.sky.update(0.24, 0, 80, 0, dt, false);
-      (this.scene.background as THREE.Color).set('#7ec0ee');
-      this.camera.position.set(0, 82, 0);
-      this.camera.rotation.set(-0.18, this.timeElapsed * 0.06, 0);
+      // Live orbiting 3D voxel showcase panorama on the title screen
+      this.ensurePanoramaWorld();
+      const angle = this.timeElapsed * 0.085;
+      const radius = 18;
+      const cx = this.panoramaCenter.x;
+      const cy = this.panoramaCenter.y;
+      const cz = this.panoramaCenter.z;
+      this.camera.position.set(
+        cx + Math.cos(angle) * radius,
+        cy + 4 + Math.sin(this.timeElapsed * 0.22) * 1.4,
+        cz + Math.sin(angle) * radius,
+      );
+      this.camera.lookAt(cx, cy - 8, cz);
+      const skyState = this.sky.update(0.24, this.camera.position.x, this.camera.position.y, this.camera.position.z, dt, false);
+      (this.scene.background as THREE.Color).copy(skyState.skyColorSrgb);
+      this.materials.updateUniforms({
+        skyLevel: skyState.skyLevel,
+        skyColor: skyState.skyTint,
+        fogColor: skyState.fogColorLinear,
+        fogNear: 28,
+        fogFar: 52,
+        fogDensity: 0.05,
+        underwater: false,
+        time: this.timeElapsed,
+        fancyLeaves: true,
+      });
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1105,11 +1253,11 @@ export class VoxelCraftGame {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResizeBound);
+    this.disposePanoramaWorld();
     this.disposeWorldScene();
     this.renderer.dispose();
   }
 
-  // Convenience helper for tests/debug
   getChunkCoords(): [number, number] {
     return [chunkCoord(this.physics.x), chunkCoord(this.physics.z)];
   }

@@ -4,6 +4,40 @@ import { canCraftRecipe, craftRecipeOnce } from '../game/inventory';
 import { RECIPES, SMELTING_RECIPES, getRecipeIngredients } from '../game/recipes';
 import { FurnaceState, GameMode, GameSettings, InventorySlot, UIMode, WorldMetadata } from '../types';
 
+const GRASS_EMBLEM_SVG = `
+<svg class="vc-emblem" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+  <polygon points="16,2 30,9 16,16 2,9" fill="#6fb94f"/>
+  <polygon points="16,2 23,5.5 16,9 9,5.5" fill="#82cc60"/>
+  <polygon points="2,9 16,16 16,30 2,23" fill="#8a603e"/>
+  <polygon points="2,9 16,16 16,20 12,18 10,20 6,17 2,14" fill="#5da642"/>
+  <polygon points="30,9 16,16 16,30 30,23" fill="#6f4b2f"/>
+  <polygon points="30,9 16,16 16,20 20,18 22,19 26,16 30,14" fill="#498732"/>
+</svg>`;
+
+const heartSvg = (state: 'full' | 'half' | 'empty'): string => {
+  const fillLeft = state === 'full' || state === 'half' ? '#ef4444' : '#303236';
+  const fillRight = state === 'full' ? '#ef4444' : '#303236';
+  const shine = state === 'empty' ? 'none' : '#ffa8a8';
+  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+    <path d="M1 1h2v1h2V1h2v1h1v3H7v1H6v1H5v1H4V7H3V6H2V5H1V2h0z" fill="#111"/>
+    <path d="M2 2h1v1h1v4H3V6H2V5H2V2z" fill="${fillLeft}"/>
+    <path d="M4 3h1V2h2v3H6v1H5v1H4V3z" fill="${fillRight}"/>
+    <rect x="2" y="2" width="1" height="1" fill="${shine}"/>
+  </svg>`;
+};
+
+const foodSvg = (state: 'full' | 'half' | 'empty'): string => {
+  const fill = state === 'full' ? '#d97a2b' : state === 'half' ? '#9e5a24' : '#303236';
+  const hi = state === 'empty' ? 'none' : '#f7b963';
+  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+    <path d="M4 1h3v1h1v3H7v1H5v1H4v1H2V7H1V6h1V5h1V4h1V2h0z" fill="#111"/>
+    <rect x="4" y="2" width="3" height="3" fill="${fill}"/>
+    <rect x="3" y="3" width="2" height="2" fill="${fill}"/>
+    <rect x="5" y="2" width="1" height="1" fill="${hi}"/>
+    <rect x="2" y="6" width="1" height="1" fill="#e5dfd3"/>
+  </svg>`;
+};
+
 export class UIManager {
   private worlds: WorldMetadata[] = [];
   private settings: GameSettings;
@@ -13,12 +47,14 @@ export class UIManager {
   private toastEl: HTMLElement | null = null;
   private toastTimer: number | null = null;
 
-  // Persistent HUD nodes (updated without full re-render!)
   private f3El: HTMLElement | null = null;
   private hurtEl: HTMLElement | null = null;
+  private underwaterEl: HTMLElement | null = null;
   private heartsEl: HTMLElement | null = null;
   private hungerEl: HTMLElement | null = null;
   private vitalsWrap: HTMLElement | null = null;
+  private itemLabelEl: HTMLElement | null = null;
+  private itemLabelTimer: number | null = null;
   private hotbarSlotEls: HTMLButtonElement[] = [];
   private sneakBtnEl: HTMLElement | null = null;
   private flyDownBtnEl: HTMLElement | null = null;
@@ -27,6 +63,7 @@ export class UIManager {
   private lastHotbarKey = '';
   private lastHealth = -1;
   private lastHunger = -1;
+  private lastSwitchSeq = -1;
   private lastMode: GameMode = 'survival';
 
   constructor(
@@ -94,13 +131,16 @@ export class UIManager {
     if (this.hurtEl) {
       this.hurtEl.style.opacity = snap.hurtFlash > 0 ? String(Math.min(1, snap.hurtFlash * 2.5)) : '0';
     }
+    if (this.underwaterEl) {
+      this.underwaterEl.style.opacity = snap.underwater ? '1' : '0';
+    }
 
     if (this.f3El && this.settings.showF3) {
       const hr = Math.floor(((snap.dayTime + 0.25) % 1) * 24);
       const min = Math.floor((((snap.dayTime + 0.25) % 1) * 24 - hr) * 60);
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
       this.f3El.innerHTML =
-        `<b>VoxelCraft</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `<b>VoxelCraft v1.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
         `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)}<br>` +
         `Biome: ${snap.biome} | Time: ${clock}<br>` +
         `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight}${snap.flying ? ' | FLY' : ''}${snap.sneaking ? ' | SNEAK' : ''}`;
@@ -114,9 +154,8 @@ export class UIManager {
       if (this.heartsEl) {
         let html = '';
         for (let i = 0; i < 10; i++) {
-          const full = snap.health >= (i + 1) * 2;
-          const half = !full && snap.health === i * 2 + 1;
-          html += `<span class="vital-pip ${full || half ? 'vital-heart-full' : 'vital-heart-empty'}">${full ? '♥' : half ? '♡' : '♥'}</span>`;
+          const st = snap.health >= (i + 1) * 2 ? 'full' : snap.health === i * 2 + 1 ? 'half' : 'empty';
+          html += heartSvg(st);
         }
         this.heartsEl.innerHTML = html;
       }
@@ -126,15 +165,26 @@ export class UIManager {
       if (this.hungerEl) {
         let html = '';
         for (let i = 0; i < 10; i++) {
-          const full = snap.hunger >= (i + 1) * 2;
-          html += `<span class="vital-pip ${full ? 'vital-food-full' : 'vital-food-empty'}">●</span>`;
+          const st = snap.hunger >= (i + 1) * 2 ? 'full' : snap.hunger === i * 2 + 1 ? 'half' : 'empty';
+          html += foodSvg(st);
         }
         this.hungerEl.innerHTML = html;
       }
     }
     this.lastMode = snap.mode;
 
-    // Hotbar refresh only when contents or selection change
+    if (snap.selectedSwitchSeq !== this.lastSwitchSeq) {
+      this.lastSwitchSeq = snap.selectedSwitchSeq;
+      if (this.itemLabelEl && snap.selectedItemName) {
+        this.itemLabelEl.textContent = snap.selectedItemName;
+        this.itemLabelEl.classList.add('visible');
+        if (this.itemLabelTimer !== null) window.clearTimeout(this.itemLabelTimer);
+        this.itemLabelTimer = window.setTimeout(() => {
+          this.itemLabelEl?.classList.remove('visible');
+        }, 1450);
+      }
+    }
+
     const hbKey =
       snap.selectedHotbar +
       '|' +
@@ -198,6 +248,7 @@ export class UIManager {
     this.lastHotbarKey = '';
     this.lastHealth = -1;
     this.lastHunger = -1;
+    this.lastSwitchSeq = -1;
 
     switch (this.mode) {
       case 'title': this.renderTitle(); break;
@@ -213,13 +264,22 @@ export class UIManager {
 
   private renderTitle(): void {
     const screen = document.createElement('div');
-    screen.className = 'vc-screen';
+    screen.className = 'vc-screen title-screen';
     screen.innerHTML = `
-      <h1 class="vc-title-logo">VoxelCraft</h1>
-      <p class="vc-title-sub">Offline Voxel Sandbox • Tablet & Desktop Edition</p>
+      <div class="vc-hero">
+        <div class="vc-brand-row">
+          ${GRASS_EMBLEM_SVG}
+          <h1 class="vc-title-logo">VoxelCraft</h1>
+        </div>
+        <div class="vc-title-sub">
+          <span>Offline Voxel Sandbox</span>
+          <span class="vc-version-tag">v1.0.0</span>
+        </div>
+      </div>
+
       <div class="vc-panel">
         <div class="vc-panel-header">
-          <h2 class="vc-panel-title">Worlds</h2>
+          <h2 class="vc-panel-title">Your Worlds</h2>
           <div class="vc-row">
             <label class="vc-btn small" for="import-world-input">Import JSON</label>
             <input id="import-world-input" type="file" accept=".json,application/json" style="display:none" />
@@ -229,29 +289,40 @@ export class UIManager {
         <div id="world-list" class="vc-world-list"></div>
         <div class="muted-label">CREATE NEW WORLD</div>
         <div class="vc-form-grid">
-          <input id="new-world-name" class="vc-input" placeholder="World name" maxlength="32" value="Survival Island" />
-          <input id="new-world-seed" class="vc-input" placeholder="Seed (optional)" type="number" />
+          <input id="new-world-name" class="vc-input" placeholder="World name" maxlength="32" value="Emerald Valley" />
+          <input id="new-world-seed" class="vc-input" placeholder="Random seed" type="number" />
           <select id="new-world-mode" class="vc-select">
             <option value="survival">Survival</option>
             <option value="creative">Creative</option>
           </select>
-          <button id="btn-create-world" class="vc-btn primary">Create & Play</button>
+          <button id="btn-create-world" class="vc-btn primary">Play New</button>
         </div>
+      </div>
+
+      <div class="vc-controls-strip">
+        <span><b>Move</b> Joystick / WASD</span>
+        <span><b>Sprint</b> Rim Push / Ctrl</span>
+        <span><b>Place/Use</b> Tap / Right-Click</span>
+        <span><b>Break</b> Hold / Left-Click</span>
+        <span><b>Fly</b> Double-Tap ▲ / Space</span>
       </div>
     `;
     this.root.appendChild(screen);
 
     const listEl = screen.querySelector('#world-list')!;
     if (this.worlds.length === 0) {
-      listEl.innerHTML = `<div class="muted-label" style="padding:10px;text-align:center;">No saved worlds yet. Create your first world below!</div>`;
+      listEl.innerHTML = `<div class="muted-label" style="padding:12px;text-align:center;">No saved worlds yet — enter a name below and tap <b>Play New</b>!</div>`;
     } else {
       for (const w of this.worlds) {
         const row = document.createElement('div');
         row.className = 'vc-world-row';
         row.innerHTML = `
           <div class="vc-world-meta">
-            <div class="vc-world-name">${escapeHtml(w.name)}</div>
-            <div class="vc-world-sub">${w.mode.toUpperCase()} • Seed ${w.seed} • ${new Date(w.updatedAt).toLocaleDateString()}</div>
+            <div class="vc-world-name-row">
+              <div class="vc-world-name">${escapeHtml(w.name)}</div>
+              <span class="vc-mode-chip ${w.mode}">${w.mode}</span>
+            </div>
+            <div class="vc-world-sub">Seed ${w.seed} • Last played ${new Date(w.updatedAt).toLocaleDateString()}</div>
           </div>
           <div class="vc-row">
             <button class="vc-btn primary small" data-play="${w.id}">Play</button>
@@ -302,6 +373,11 @@ export class UIManager {
   }
 
   private renderPlayingHud(): void {
+    const underwater = document.createElement('div');
+    underwater.className = 'hud-underwater';
+    this.underwaterEl = underwater;
+    this.root.appendChild(underwater);
+
     const hurt = document.createElement('div');
     hurt.className = 'hud-hurt-flash';
     this.hurtEl = hurt;
@@ -327,9 +403,13 @@ export class UIManager {
     topRight.querySelector('#btn-hud-pause')?.addEventListener('click', () => this.game.handleBackAction());
     this.root.appendChild(topRight);
 
-    // Bottom center vitals + 9-slot hotbar + inventory button
     const bc = document.createElement('div');
     bc.className = 'hud-bottom-center';
+
+    const itemLabel = document.createElement('div');
+    itemLabel.className = 'hud-item-label';
+    this.itemLabelEl = itemLabel;
+    bc.appendChild(itemLabel);
 
     const vitals = document.createElement('div');
     vitals.className = 'hud-vitals';
@@ -369,7 +449,6 @@ export class UIManager {
     bc.appendChild(hb);
     this.root.appendChild(bc);
 
-    // Multi-touch tablet overlay
     if (this.settings.showTouchControls) {
       const joyBase = document.createElement('div');
       joyBase.className = 'touch-joystick-base';
@@ -417,7 +496,6 @@ export class UIManager {
       this.game.input.setJoystickElements(null, null);
     }
 
-    // Touch circular breaking progress ring
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 58 58');
@@ -508,7 +586,6 @@ export class UIManager {
     `;
     screen.querySelector('#btn-close-inv')?.addEventListener('click', () => this.game.setUiMode('playing'));
 
-    // Recipe Book
     const rb = screen.querySelector('#recipe-book')!;
     const available = RECIPES.filter((r) => isTable || !r.requiresTable);
     available.sort((a, b) => Number(canCraftRecipe(inv, b, isTable)) - Number(canCraftRecipe(inv, a, isTable)));

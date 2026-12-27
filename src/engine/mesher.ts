@@ -189,6 +189,7 @@ const TERRAIN_FRAG_OPAQUE = /* glsl */ `
   uniform float uFogDensity;
   uniform float uUnderwater;
   uniform float uFancyLeaves;
+  uniform float uTime;
 
   varying vec2 vUv;
   varying float vAoShade;
@@ -205,9 +206,10 @@ const TERRAIN_FRAG_OPAQUE = /* glsl */ `
       tex.a = 1.0;
     }
 
-    // Dual-channel lighting curve (nonlinear like Minecraft lightmap)
+    // Dual-channel lighting curve (nonlinear like Minecraft lightmap) with subtle warm torch flicker
     float skyB = pow(0.84, 15.0 * (1.0 - vLight.x)) * uSkyLevel;
-    float blkB = pow(0.82, 15.0 * (1.0 - vLight.y));
+    float flicker = 1.0 + 0.045 * sin(uTime * 7.2 + vLight.y * 14.0) * step(0.05, vLight.y);
+    float blkB = pow(0.82, 15.0 * (1.0 - vLight.y)) * flicker;
     vec3 skyCol = skyB * uSkyTint;
     vec3 blkCol = blkB * vec3(1.0, 0.72, 0.42);
     vec3 lightColor = max(skyCol, blkCol);
