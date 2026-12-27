@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { BlockId } from '../src/blocks/blockRegistry.ts';
+import { ItemId } from '../src/blocks/items.ts';
+import { blockIndex, chunkCoord, localCoord } from '../src/constants.ts';
+import { raycastVoxel } from '../src/engine/raycaster.ts';
+import { addItemToInventory, craftRecipeOnce, createEmptyInventory, tickFurnace } from '../src/game/inventory.ts';
+import { RECIPES, matchCraftingGrid } from '../src/game/recipes.ts';
+import { blockIntersectsPlayer, stepPhysics } from '../src/player/physics.ts';
+import { Chunk } from '../src/engine/chunk.ts';
+import { WorldGenerator } from '../src/world/worldGen.ts';
+
+// 1. Negative-safe modulo & chunk coordinate math
+assert.equal(chunkCoord(0), 0);
+assert.equal(chunkCoord(15), 0);
+assert.equal(chunkCoord(16), 1);
+assert.equal(chunkCoord(-1), -1);
+assert.equal(chunkCoord(-16), -1);
+assert.equal(chunkCoord(-17), -2);
+assert.equal(localCoord(0), 0);
+assert.equal(localCoord(15), 15);
+assert.equal(localCoord(16), 0);
+assert.equal(localCoord(-1), 15);
+assert.equal(localCoord(-16), 0);
+assert.equal(localCoord(-17), 15);
+assert.equal(blockIndex(15, 127, 15), 32767);
+
+// 2. Amanatides & Woo DDA raycaster (positive & negative coords)
+const solid = new Set(['-3,64,0', '2,65,0']);
+const getter = (x: number, y: number, z: number) => (solid.has(`${x},${y},${z}`) ? BlockId.STONE : BlockId.AIR);
+const hitPos = raycastVoxel(0.5, 65.5, 0.5, 1, 0, 0, getter, 5.0);
+assert.equal(hitPos.hit, true);
+assert.equal(hitPos.x, 2);
+assert.equal(hitPos.nx, -1);
+
+const hitNeg = raycastVoxel(0.5, 64.5, 0.5, -1, 0, 0, getter, 5.0);
+assert.equal(hitNeg.hit, true);
+assert.equal(hitNeg.x, -3);
+assert.equal(hitNeg.nx, 1);
+
+const miss = raycastVoxel(0.5, 65.5, 0.5, 0, 1, 0, getter, 5.0);
+assert.equal(miss.hit, false);
+
+// 3. Anti-suffocation block placement check
+assert.equal(blockIntersectsPlayer(0, 64, 0, 0.5, 64.0, 0.5), true);
+assert.equal(blockIntersectsPlayer(2, 64, 0, 0.5, 64.0, 0.5), false);
+
+// 4. Separate-axis collision & sneak edge-clamping
+const floorBlocks = new Set(['0,63,0']);
+const floorGet = (x: number, y: number, z: number) => (floorBlocks.has(`${x},${y},${z}`) ? BlockId.STONE : BlockId.AIR);
+const player = {
+  x: 0.5, y: 64.0001, z: 0.5,
+  vx: 0, vy: 0, vz: 0,
+  yaw: 0, pitch: 0,
+  onGround: true, inWater: false, headUnderwater: false, touchingCactus: false,
+  sneaking: true, sprinting: false, flying: false,
+  coyoteTimer: 0.1, jumpBufferTimer: 0, fallStartY: null, eyeHeight: 1.62, bobPhase: 0,
+};
+for (let i = 0; i < 60; i++) {
+  stepPhysics(player, { forward: 1, strafe: 0, jumpHeld: false, jumpPressed: false, sneak: true, sprint: false, flyDown: false, autoJump: false }, 1 / 60, {
+    getBlock: floorGet,
+    onLand: () => {},
+  });
+}
+assert.ok(player.z < 0.0, `Player should be able to lean over edge while sneaking, z=${player.z}`);
+assert.ok(player.z >= -0.3001, `Sneak edge-clamp failed: player moved off block to z=${player.z}`);
+assert.equal(player.onGround, true, 'Player must stay on ground while sneak edge-clamped');
+
+// 5. Deterministic WorldGenerator: bedrock at Y=0, biomes & chunks
+const genA = new WorldGenerator(424242);
+const genB = new WorldGenerator(424242);
+const cA = new Chunk(0, 0);
+const cB = new Chunk(0, 0);
+genA.generateChunk(cA, () => undefined);
+genB.generateChunk(cB, () => undefined);
+assert.equal(cA.getBlock(0, 0, 0), BlockId.BEDROCK);
+assert.deepEqual(cA.blocks, cB.blocks);
+
+// 6. Crafting & smelting furnace
+const tableMatch = matchCraftingGrid([
+  BlockId.OAK_PLANKS, BlockId.OAK_PLANKS,
+  BlockId.OAK_PLANKS, BlockId.OAK_PLANKS,
+], 2);
+assert.equal(tableMatch?.result.id, BlockId.CRAFTING_TABLE);
+
+const inv = createEmptyInventory();
+addItemToInventory(inv, BlockId.OAK_LOG, 2);
+const planksRecipe = RECIPES.find((r) => r.id === 'planks_oak')!;
+assert.equal(craftRecipeOnce(inv, planksRecipe, false), true);
+assert.equal(inv.find((s) => s?.id === BlockId.OAK_PLANKS)?.count, 4);
+
+const furnace = {
+  key: '0,64,0',
+  input: { id: BlockId.IRON_ORE, count: 1 },
+  fuel: { id: ItemId.COAL, count: 1 },
+  output: null as { id: number; count: number } | null,
+  burnTime: 0,
+  burnTotal: 1,
+  cookTime: 0,
+};
+let litChanges = 0;
+for (let t = 0; t < 165; t++) tickFurnace(furnace, () => { litChanges++; });
+assert.ok(litChanges >= 1);
+assert.equal(furnace.output?.id, ItemId.IRON_INGOT);
+assert.equal(furnace.output?.count, 1);
+
+console.log('✅ All VoxelCraft core engine tests passed!');
