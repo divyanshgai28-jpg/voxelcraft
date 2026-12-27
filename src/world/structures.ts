@@ -1,0 +1,179 @@
+import { BlockId } from '../blocks/blockRegistry';
+import { chunkCoord, localCoord } from '../constants';
+import { Chunk } from '../engine/chunk';
+import { computeChunkLighting } from '../engine/lighting';
+import { WorldManager } from './worldManager';
+
+/**
+ * Generates a charming editable starter timber cabin near spawn so players immediately
+ * see warm interior torchlight, shadows, glass windows, a Crafting Table, and a Lit Furnace!
+ */
+export function buildStarterCabin(world: WorldManager, spawnX: number, spawnY: number, spawnZ: number): {
+  cabinX: number;
+  cabinY: number;
+  cabinZ: number;
+  torchPositions: Array<[number, number, number]>;
+} {
+  const cx = Math.floor(spawnX);
+  const cz = Math.floor(spawnZ) - 9;
+  const baseY = Math.max(63, Math.floor(spawnY));
+  const touched = new Set<Chunk>();
+
+  const put = (dx: number, dy: number, dz: number, id: number) => {
+    const wx = cx + dx;
+    const wy = baseY + dy;
+    const wz = cz + dz;
+    if (wy < 1 || wy >= 127) return;
+    const ch = world.ensureChunk(chunkCoord(wx), chunkCoord(wz));
+    ch.setBlock(localCoord(wx), wy, localCoord(wz), id);
+    ch.lightDirty = true;
+    ch.dirty = true;
+    touched.add(ch);
+  };
+
+  // Level pad & cobblestone foundation (7 x 6 footprint: dx in [-3..3], dz in [-2..3])
+  for (let dz = -2; dz <= 4; dz++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      // Clear air above cabin pad
+      for (let dy = 0; dy <= 7; dy++) {
+        put(dx, dy, dz, BlockId.AIR);
+      }
+      // Solid foundation down into hillside
+      for (let dy = -1; dy >= -4; dy--) {
+        const cur = world.getBlock(cx + dx, baseY + dy, cz + dz);
+        if (dy === -1) {
+          put(dx, dy, dz, dz >= 3 ? BlockId.OAK_PLANKS : BlockId.COBBLESTONE);
+        } else if (cur === BlockId.AIR || cur === BlockId.WATER || cur === BlockId.TALL_GRASS) {
+          put(dx, dy, dz, BlockId.COBBLESTONE);
+        }
+      }
+    }
+  }
+
+  // Open scenic courtyard leading from spawn to cabin porch (unobstructed sky & hero facade!)
+  for (let dz = 4; dz <= 11; dz++) {
+    for (let dx = -5; dx <= 5; dx++) {
+      for (let dy = 0; dy <= 14; dy++) {
+        put(dx, dy, dz, BlockId.AIR);
+      }
+      put(dx, -1, dz, Math.abs(dx) === 0 && dz <= 9 ? (dz % 2 === 0 ? BlockId.MOSSY_COBBLE : BlockId.COBBLESTONE) : BlockId.GRASS);
+      for (let dy = -2; dy >= -4; dy--) {
+        const wx = cx + dx;
+        const wz = cz + dz;
+        if (world.getBlock(wx, baseY + dy, wz) === BlockId.AIR || world.getBlock(wx, baseY + dy, wz) === BlockId.WATER) {
+          put(dx, dy, dz, BlockId.DIRT);
+        }
+      }
+    }
+  }
+
+  // Floor inside cabin
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      put(dx, -1, dz, BlockId.OAK_PLANKS);
+    }
+  }
+
+  // Corner oak log pillars (dy = 0..3)
+  for (let dy = 0; dy <= 3; dy++) {
+    put(-3, dy, -2, BlockId.OAK_LOG);
+    put(3, dy, -2, BlockId.OAK_LOG);
+    put(-3, dy, 2, BlockId.OAK_LOG);
+    put(3, dy, 2, BlockId.OAK_LOG);
+    // Porch posts
+    if (dy <= 2) {
+      put(-3, dy, 4, BlockId.OAK_LOG);
+      put(3, dy, 4, BlockId.OAK_LOG);
+    }
+  }
+
+  // Walls with glass windows
+  for (let dy = 0; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      // Back wall
+      put(dx, dy, -2, dy === 1 && (dx === -1 || dx === 1) ? BlockId.GLASS : BlockId.OAK_PLANKS);
+      // Front wall (doorway at dx === 0, dy 0..1)
+      if (dx === 0 && (dy === 0 || dy === 1)) {
+        put(dx, dy, 2, BlockId.AIR);
+      } else {
+        put(dx, dy, 2, dy === 1 && Math.abs(dx) === 2 ? BlockId.GLASS : BlockId.OAK_PLANKS);
+      }
+    }
+    for (let dz = -1; dz <= 1; dz++) {
+      put(-3, dy, dz, dy === 1 && dz === 0 ? BlockId.GLASS : BlockId.OAK_PLANKS);
+      put(3, dy, dz, dy === 1 && dz === 0 ? BlockId.GLASS : BlockId.OAK_PLANKS);
+    }
+  }
+
+  // Upper trim beam
+  for (let dx = -3; dx <= 3; dx++) {
+    put(dx, 3, -2, BlockId.OAK_LOG);
+    put(dx, 3, 2, BlockId.OAK_LOG);
+  }
+  for (let dz = -1; dz <= 1; dz++) {
+    put(-3, 3, dz, BlockId.OAK_LOG);
+    put(3, 3, dz, BlockId.OAK_LOG);
+  }
+
+  // Pitched spruce/cobble roof overhang + chimney
+  for (let dz = -3; dz <= 4; dz++) {
+    put(-4, 3, dz, BlockId.STONE_BRICKS);
+    put(4, 3, dz, BlockId.STONE_BRICKS);
+    for (let dx = -3; dx <= 3; dx++) {
+      const h = Math.abs(dx) === 3 ? 3 : Math.abs(dx) === 2 ? 4 : Math.abs(dx) === 1 ? 5 : 5;
+      if (dz <= 3 || h === 3) {
+        put(dx, h, dz, Math.abs(dx) === 0 ? BlockId.STONE_BRICKS : BlockId.SPRUCE_LOG);
+      }
+    }
+    // Gable fill front/back
+    if (dz === -2 || dz === 2) {
+      for (let dx = -2; dx <= 2; dx++) {
+        put(dx, 4, dz, BlockId.OAK_PLANKS);
+      }
+    }
+  }
+
+  // Cozy Stone Chimney
+  for (let dy = 3; dy <= 6; dy++) {
+    put(2, dy, -1, BlockId.COBBLESTONE);
+  }
+
+  // Functional interior: Crafting Table, Lit Furnace, Bookshelf, Glowing Torches
+  put(-2, 0, -1, BlockId.CRAFTING_TABLE);
+  put(-1, 0, -1, BlockId.FURNACE_LIT);
+  put(1, 0, -1, BlockId.BOOKSHELF);
+  put(2, 0, 0, BlockId.WOOL_RED);
+
+  const torchPositions: Array<[number, number, number]> = [
+    [cx - 2, baseY + 1, cz + 3],
+    [cx + 2, baseY + 1, cz + 3],
+    [cx - 2, baseY + 1, cz + 0],
+    [cx + 1, baseY + 1, cz + 0],
+  ];
+  put(-2, 1, 3, BlockId.TORCH);
+  put(2, 1, 3, BlockId.TORCH);
+  put(-2, 1, 0, BlockId.TORCH);
+  put(1, 1, 0, BlockId.TORCH);
+
+  // Cute stone stepping-stone path from cabin porch toward spawn!
+  for (let step = 5; step <= 8; step++) {
+    const px = cx;
+    const pz = cz + step;
+    for (let y = baseY + 3; y >= 60; y--) {
+      const b = world.getBlock(px, y, pz);
+      if (b === BlockId.GRASS || b === BlockId.DIRT || b === BlockId.SAND) {
+        put(0, y - baseY, step, step % 2 === 0 ? BlockId.MOSSY_COBBLE : BlockId.COBBLESTONE);
+        break;
+      }
+    }
+  }
+
+  for (const ch of touched) {
+    computeChunkLighting(ch, world);
+  }
+  for (const ch of touched) {
+    world.rebuildChunkMesh(ch);
+  }
+
+  return { cabinX: cx, cabinY: baseY, cabinZ: cz, torchPositions };
+}

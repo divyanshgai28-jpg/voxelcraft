@@ -142,10 +142,16 @@ body {
 }
 
 .vc-screen.title-screen {
-  background: linear-gradient(180deg, rgba(16, 28, 40, 0.16) 0%, rgba(12, 20, 28, 0.56) 100%);
+  background: linear-gradient(180deg, rgba(16, 24, 34, 0.08) 0%, rgba(12, 18, 26, 0.42) 100%);
   justify-content: space-between;
-  padding-top: max(24px, env(safe-area-inset-top));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-top: max(20px, env(safe-area-inset-top));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.vc-screen.title-screen .vc-panel {
+  max-width: min(640px, 94vw);
+  background: rgba(20, 24, 30, 0.74);
+  padding: 13px 15px;
 }
 
 @keyframes fadeIn {
@@ -408,9 +414,66 @@ body {
   pointer-events: auto;
 }
 
-.hud-f3 {
+.hud-demo-bar {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.demo-pill {
+  appearance: none;
+  background: rgba(16, 20, 26, 0.64);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #edf2ea;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 3px;
+  padding: 5px 9px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  letter-spacing: 0.03em;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.demo-pill:hover {
+  background: rgba(28, 34, 42, 0.82);
+}
+
+.demo-pill.active {
+  background: rgba(226, 146, 47, 0.78);
+  border-color: #ffe399;
+  color: #fff;
+}
+
+.hud-target-pill {
+  position: absolute;
+  top: calc(50% + 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(14, 18, 22, 0.56);
+  backdrop-filter: blur(4px);
+  color: #f4f6f0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.hud-f3 {
+  position: absolute;
+  top: max(42px, calc(env(safe-area-inset-top) + 34px));
   left: max(10px, env(safe-area-inset-left));
   background: rgba(12, 16, 20, 0.72);
   backdrop-filter: blur(4px);

@@ -27,7 +27,12 @@ export interface GameSettings {
   showTouchControls: boolean;
   showF3: boolean;
   invertY: boolean;
+  shadersEnabled: boolean;
 }
+
+const isTouchDevice =
+  typeof window !== 'undefined' &&
+  ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 export const DEFAULT_SETTINGS: GameSettings = {
   renderDistance: 5,
@@ -36,9 +41,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   fancyLeaves: true,
   pixelRatioCap: 1.5,
   volume: 0.7,
-  showTouchControls: true,
+  showTouchControls: isTouchDevice,
   showF3: false,
   invertY: false,
+  shadersEnabled: true,
 };
 
 export interface PlayerSaveState {

@@ -54,6 +54,8 @@ export class UIManager {
   private hungerEl: HTMLElement | null = null;
   private vitalsWrap: HTMLElement | null = null;
   private itemLabelEl: HTMLElement | null = null;
+  private targetLabelEl: HTMLElement | null = null;
+  private shaderPillEl: HTMLElement | null = null;
   private itemLabelTimer: number | null = null;
   private hotbarSlotEls: HTMLButtonElement[] = [];
   private sneakBtnEl: HTMLElement | null = null;
@@ -64,6 +66,7 @@ export class UIManager {
   private lastHealth = -1;
   private lastHunger = -1;
   private lastSwitchSeq = -1;
+  private lastTargetLabel = '';
   private lastMode: GameMode = 'survival';
 
   constructor(
@@ -83,6 +86,10 @@ export class UIManager {
     this.settings = { ...settings };
     if (this.f3El) {
       this.f3El.style.display = this.settings.showF3 ? 'block' : 'none';
+    }
+    if (this.shaderPillEl) {
+      this.shaderPillEl.classList.toggle('active', this.settings.shadersEnabled);
+      this.shaderPillEl.textContent = this.settings.shadersEnabled ? 'Shaders: ON' : 'Shaders: OFF';
     }
     if (this.mode === 'settings' || this.mode === 'playing') {
       this.render();
@@ -134,13 +141,18 @@ export class UIManager {
     if (this.underwaterEl) {
       this.underwaterEl.style.opacity = snap.underwater ? '1' : '0';
     }
+    if (this.targetLabelEl && snap.targetLabel !== this.lastTargetLabel) {
+      this.lastTargetLabel = snap.targetLabel;
+      this.targetLabelEl.textContent = snap.targetLabel;
+      this.targetLabelEl.style.opacity = snap.targetLabel ? '1' : '0';
+    }
 
     if (this.f3El && this.settings.showF3) {
       const hr = Math.floor(((snap.dayTime + 0.25) % 1) * 24);
       const min = Math.floor((((snap.dayTime + 0.25) % 1) * 24 - hr) * 60);
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
       this.f3El.innerHTML =
-        `<b>VoxelCraft v1.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `<b>VoxelCraft v2.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
         `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)}<br>` +
         `Biome: ${snap.biome} | Time: ${clock}<br>` +
         `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight}${snap.flying ? ' | FLY' : ''}${snap.sneaking ? ' | SNEAK' : ''}`;
@@ -272,8 +284,8 @@ export class UIManager {
           <h1 class="vc-title-logo">VoxelCraft</h1>
         </div>
         <div class="vc-title-sub">
-          <span>Offline Voxel Sandbox</span>
-          <span class="vc-version-tag">v1.0.0</span>
+          <span>Vibrant Shaders Sandbox</span>
+          <span class="vc-version-tag">v2.0 Web Demo</span>
         </div>
       </div>
 
@@ -386,6 +398,43 @@ export class UIManager {
     const cross = document.createElement('div');
     cross.className = 'hud-crosshair';
     this.root.appendChild(cross);
+
+    const targetPill = document.createElement('div');
+    targetPill.className = 'hud-target-pill';
+    this.targetLabelEl = targetPill;
+    this.lastTargetLabel = '';
+    this.root.appendChild(targetPill);
+
+    const demoBar = document.createElement('div');
+    demoBar.className = 'hud-demo-bar';
+    const presets: Array<['dawn' | 'day' | 'golden' | 'night', string]> = [
+      ['dawn', 'Dawn'],
+      ['day', 'Day'],
+      ['golden', 'Golden'],
+      ['night', 'Night'],
+    ];
+    for (const [id, label] of presets) {
+      const btn = document.createElement('button');
+      btn.className = 'demo-pill';
+      btn.textContent = label;
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        this.game.setDayTimePreset(id);
+      });
+      demoBar.appendChild(btn);
+    }
+    const shaderBtn = document.createElement('button');
+    shaderBtn.className = `demo-pill ${this.settings.shadersEnabled ? 'active' : ''}`;
+    shaderBtn.textContent = this.settings.shadersEnabled ? 'Shaders: ON' : 'Shaders: OFF';
+    shaderBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this.game.toggleShaders();
+    });
+    this.shaderPillEl = shaderBtn;
+    demoBar.appendChild(shaderBtn);
+    this.root.appendChild(demoBar);
 
     const f3 = document.createElement('div');
     f3.className = 'hud-f3';
@@ -809,6 +858,7 @@ export class UIManager {
               <option value="2" ${s.pixelRatioCap === 2 ? 'selected' : ''}>2.0× (Sharpest)</option>
             </select>
           </label>
+          <label class="setting-item vc-row"><input id="set-shaders" type="checkbox" ${s.shadersEnabled ? 'checked' : ''} /> Vibrant Shaders (sun/water/wind)</label>
           <label class="setting-item vc-row"><input id="set-fancy" type="checkbox" ${s.fancyLeaves ? 'checked' : ''} /> Fancy Leaves (cutout)</label>
           <label class="setting-item vc-row"><input id="set-autojump" type="checkbox" ${s.autoJump ? 'checked' : ''} /> Auto-Jump Ledges</label>
           <label class="setting-item vc-row"><input id="set-touch" type="checkbox" ${s.showTouchControls ? 'checked' : ''} /> Show Touch Controls</label>
@@ -843,6 +893,7 @@ export class UIManager {
         commit();
       });
     };
+    bindCheck('set-shaders', (v) => { s.shadersEnabled = v; });
     bindCheck('set-fancy', (v) => { s.fancyLeaves = v; });
     bindCheck('set-autojump', (v) => { s.autoJump = v; });
     bindCheck('set-touch', (v) => { s.showTouchControls = v; });
