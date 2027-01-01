@@ -159,4 +159,52 @@ pendingMap.set('50,50', [{ lx: 0, y: 70, lz: 0, id: BlockId.OAK_LEAVES, onlyIfAi
 genPrune.prunePendingOutside(0, 0, 8);
 assert.equal(pendingMap.has('50,50'), false);
 
-console.log('✅ All VoxelCraft v4.0 core tests passed!');
+// 8. v5.0 crafting recipes (Chest, Door, Fence, Slabs, Ladder, Bow, Arrows, Bucket, Iron Armor)
+assert.equal(RECIPES.some((r) => r.result.id === BlockId.CHEST), true);
+assert.equal(RECIPES.some((r) => r.result.id === BlockId.OAK_DOOR_CLOSED), true);
+assert.equal(RECIPES.some((r) => r.result.id === BlockId.OAK_FENCE), true);
+assert.equal(RECIPES.some((r) => r.result.id === BlockId.LADDER), true);
+assert.equal(RECIPES.some((r) => r.result.id === ItemId.BOW), true);
+assert.equal(RECIPES.some((r) => r.result.id === ItemId.ARROW), true);
+assert.equal(RECIPES.some((r) => r.result.id === ItemId.BUCKET_EMPTY), true);
+const ironChestMatch = matchCraftingGrid([
+  ItemId.IRON_INGOT, 0, ItemId.IRON_INGOT,
+  ItemId.IRON_INGOT, ItemId.IRON_INGOT, ItemId.IRON_INGOT,
+  ItemId.IRON_INGOT, ItemId.IRON_INGOT, ItemId.IRON_INGOT,
+], 3);
+assert.equal(ironChestMatch?.result.id, ItemId.IRON_CHESTPLATE);
+
+// 9. Slab collision top height = 0.5 (stand on half-block cleanly)
+const slabGet = (x: number, y: number, z: number) => (x === 0 && y === 64 && z === 0 ? BlockId.COBBLE_SLAB : BlockId.AIR);
+const slabPlayer = {
+  x: 0.5, y: 65.0, z: 0.5, vx: 0, vy: -2, vz: 0, yaw: 0, pitch: 0,
+  onGround: false, inWater: false, headUnderwater: false, touchingCactus: false,
+  sneaking: false, sprinting: false, flying: false,
+  coyoteTimer: 0, jumpBufferTimer: 0, fallStartY: null, eyeHeight: 1.62, bobPhase: 0,
+};
+for (let i = 0; i < 60; i++) {
+  stepPhysics(slabPlayer, { forward: 0, strafe: 0, jumpHeld: false, jumpPressed: false, sneak: false, sprint: false, flyDown: false, autoJump: false }, 1 / 60, {
+    getBlock: slabGet, onLand: () => {},
+  });
+}
+assert.ok(slabPlayer.y >= 64.49 && slabPlayer.y <= 64.52, `Slab landing Y expected ~64.5, got ${slabPlayer.y}`);
+
+// 10. Deep cave lava pools present in generated world
+let lavaCount = 0;
+for (let cz = -3; cz <= 3; cz++) {
+  for (let cx = -3; cx <= 3; cx++) {
+    const ch = new Chunk(cx, cz);
+    genA.generateChunk(ch, () => undefined);
+    for (let y = 1; y <= 10; y++) {
+      for (let lz = 0; lz < 16; lz++) {
+        for (let lx = 0; lx < 16; lx++) {
+          if (ch.getBlock(lx, y, lz) === BlockId.LAVA) lavaCount++;
+        }
+      }
+    }
+  }
+}
+console.log('Deep cave lava blocks across 49 chunks:', lavaCount);
+assert.ok(lavaCount > 50, `Expected underground lava lakes, found ${lavaCount}`);
+
+console.log('✅ All VoxelCraft v5.0 core tests passed!');

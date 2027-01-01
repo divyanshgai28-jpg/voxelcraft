@@ -28,6 +28,8 @@ export interface PhysicsState {
   pitch: number;
   onGround: boolean;
   inWater: boolean;
+  inLava?: boolean;
+  onLadder?: boolean;
   headUnderwater: boolean;
   touchingCactus: boolean;
   sneaking: boolean;
@@ -56,7 +58,14 @@ export interface PhysicsCallbacks {
   onLand(fallDistance: number): void;
 }
 
-/** Check if player's 0.6x1.8x0.6 hitbox intersects any solid voxel */
+function blockTopHeight(id: number): number {
+  if (id === BlockId.OAK_SLAB || id === BlockId.COBBLE_SLAB) return 0.5;
+  if (id === BlockId.BED) return 0.5625;
+  if (id === BlockId.CHEST) return 0.875;
+  return 1.0;
+}
+
+/** Check if player's 0.6x1.8x0.6 hitbox intersects any solid voxel (shape-aware for slabs/beds/chests!) */
 export function collidesAt(
   x: number,
   y: number,
@@ -73,7 +82,26 @@ export function collidesAt(
   for (let by = minY; by <= maxY; by++) {
     for (let bz = minZ; bz <= maxZ; bz++) {
       for (let bx = minX; bx <= maxX; bx++) {
-        if (isBlockSolid(getBlock(bx, by, bz))) return true;
+        const id = getBlock(bx, by, bz);
+        if (
+          id === BlockId.AIR ||
+          id === BlockId.WATER ||
+          id === BlockId.LAVA ||
+          id === BlockId.TORCH ||
+          id === BlockId.LADDER ||
+          id === BlockId.OAK_DOOR_OPEN ||
+          id === BlockId.TALL_GRASS ||
+          id === BlockId.FLOWER_RED ||
+          id === BlockId.FLOWER_YELLOW ||
+          id === BlockId.SAPLING ||
+          id === BlockId.WHEAT_1 ||
+          id === BlockId.WHEAT_2 ||
+          id === BlockId.WHEAT_3
+        ) continue;
+        const top = by + blockTopHeight(id);
+        if (y < top - COLLISION_EPSILON && y + PLAYER_HEIGHT > by + COLLISION_EPSILON) {
+          return true;
+        }
       }
     }
   }
@@ -119,19 +147,18 @@ function hasGroundSupport(
 /**
  * Fixed-step 60 Hz player physics:
  * - Separate-axis AABB collision: Y -> X -> Z with 0.0001 epsilon
- * - Sneak edge-clamping (while sneaking && onGround)
- * - 0.10s coyote time & 0.10s jump buffer
- * - Optional auto-jump over 1-block ledges
- * - Swimming buoyancy & underwater detection
- * - Creative flight
+ * - Shape-aware height for slabs (0.5), beds (0.5625), and chests (0.875)
+ * - Ladder climbing, Lava buoyancy/sensor, Sneak edge-clamping, Coyote/Buffer, Auto-jump, Flight
  */
 export function stepPhysics(p: PhysicsState, input: MoveInput, dt: number, cb: PhysicsCallbacks): void {
   const getBlock = cb.getBlock;
 
-  // Water & cactus sensors
+  // Water, lava, ladder & cactus sensors
   const feetBlock = getBlock(Math.floor(p.x), Math.floor(p.y + 0.15), Math.floor(p.z));
   const waistBlock = getBlock(Math.floor(p.x), Math.floor(p.y + 0.9), Math.floor(p.z));
   p.inWater = feetBlock === BlockId.WATER || waistBlock === BlockId.WATER;
+  p.inLava = feetBlock === BlockId.LAVA || waistBlock === BlockId.LAVA;
+  p.onLadder = feetBlock === BlockId.LADDER || waistBlock === BlockId.LADDER;
   p.headUnderwater = getBlock(Math.floor(p.x), Math.floor(p.y + p.eyeHeight), Math.floor(p.z)) === BlockId.WATER;
 
   p.touchingCactus = false;
@@ -161,17 +188,19 @@ export function stepPhysics(p: PhysicsState, input: MoveInput, dt: number, cb: P
 
   const speed = p.flying
     ? (p.sprinting ? FLY_SPRINT_SPEED : FLY_SPEED)
-    : p.inWater
-      ? SWIM_SPEED
-      : p.sneaking
-        ? SNEAK_SPEED
-        : p.sprinting
-          ? SPRINT_SPEED
-          : WALK_SPEED;
+    : p.inLava
+      ? SWIM_SPEED * 0.65
+      : p.inWater
+        ? SWIM_SPEED
+        : p.sneaking
+          ? SNEAK_SPEED
+          : p.sprinting
+            ? SPRINT_SPEED
+            : WALK_SPEED;
 
   const targetVx = dirX * speed;
   const targetVz = dirZ * speed;
-  const accel = p.onGround || p.flying ? 18 : p.inWater ? 8 : 6.5;
+  const accel = p.onGround || p.flying ? 18 : p.inWater || p.inLava ? 8 : 6.5;
   const blend = Math.min(1, accel * dt);
   p.vx += (targetVx - p.vx) * blend;
   p.vz += (targetVz - p.vz) * blend;
@@ -195,12 +224,17 @@ export function stepPhysics(p: PhysicsState, input: MoveInput, dt: number, cb: P
     if (input.flyDown || input.sneak) vy -= 8.5;
     p.vy += (vy - p.vy) * Math.min(1, 14 * dt);
     p.fallStartY = null;
-  } else if (p.inWater) {
-    p.vy -= WATER_GRAVITY * dt;
+  } else if (p.onLadder) {
+    if (input.jumpHeld || input.forward > 0.25) p.vy = 3.6;
+    else if (input.sneak) p.vy = 0;
+    else p.vy = -1.6;
+    p.fallStartY = null;
+  } else if (p.inWater || p.inLava) {
+    p.vy -= (p.inLava ? WATER_GRAVITY * 0.65 : WATER_GRAVITY) * dt;
     if (input.jumpHeld) {
       p.vy += WATER_BUOYANCY_ACCEL * dt;
     }
-    p.vy = Math.max(-5.5, Math.min(4.8, p.vy));
+    p.vy = Math.max(p.inLava ? -3.0 : -5.5, Math.min(4.8, p.vy));
     p.fallStartY = null;
   } else {
     if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
@@ -215,7 +249,7 @@ export function stepPhysics(p: PhysicsState, input: MoveInput, dt: number, cb: P
   }
 
   // Track fall apex
-  if (!p.onGround && !p.flying && !p.inWater) {
+  if (!p.onGround && !p.flying && !p.inWater && !p.inLava && !p.onLadder) {
     if (p.fallStartY === null || p.y > p.fallStartY) p.fallStartY = p.y;
   }
 
@@ -229,7 +263,9 @@ export function stepPhysics(p: PhysicsState, input: MoveInput, dt: number, cb: P
   if (collidesAt(p.x, nextY, p.z, getBlock)) {
     if (p.vy < 0) {
       const floorY = Math.floor(nextY);
-      p.y = floorY + 1 + COLLISION_EPSILON;
+      const centerId = getBlock(Math.floor(p.x), floorY, Math.floor(p.z));
+      const supportH = isBlockSolid(centerId) ? blockTopHeight(centerId) : 1.0;
+      p.y = floorY + supportH + COLLISION_EPSILON;
       p.onGround = true;
       if (!wasOnGround && p.fallStartY !== null) {
         cb.onLand(p.fallStartY - p.y);

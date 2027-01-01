@@ -91,12 +91,169 @@ export const RECIPES: CraftingRecipe[] = [
     result: { id: BlockId.BED, count: 1 },
     requiresTable: true,
   },
+  {
+    id: 'chest',
+    name: 'Storage Chest',
+    pattern: [
+      [BlockId.OAK_PLANKS, BlockId.OAK_PLANKS, BlockId.OAK_PLANKS],
+      [BlockId.OAK_PLANKS, 0, BlockId.OAK_PLANKS],
+      [BlockId.OAK_PLANKS, BlockId.OAK_PLANKS, BlockId.OAK_PLANKS],
+    ],
+    result: { id: BlockId.CHEST, count: 1 },
+    requiresTable: true,
+  },
+  {
+    id: 'oak_door',
+    name: 'Oak Door',
+    pattern: [
+      [BlockId.OAK_PLANKS, BlockId.OAK_PLANKS],
+      [BlockId.OAK_PLANKS, BlockId.OAK_PLANKS],
+      [BlockId.OAK_PLANKS, BlockId.OAK_PLANKS],
+    ],
+    result: { id: BlockId.OAK_DOOR_CLOSED, count: 3 },
+    requiresTable: true,
+  },
+  {
+    id: 'oak_fence',
+    name: 'Oak Fence',
+    pattern: [
+      [BlockId.OAK_PLANKS, ItemId.STICK, BlockId.OAK_PLANKS],
+      [BlockId.OAK_PLANKS, ItemId.STICK, BlockId.OAK_PLANKS],
+    ],
+    result: { id: BlockId.OAK_FENCE, count: 3 },
+    requiresTable: true,
+  },
+  {
+    id: 'oak_slab',
+    name: 'Oak Slab',
+    pattern: [[BlockId.OAK_PLANKS, BlockId.OAK_PLANKS, BlockId.OAK_PLANKS]],
+    result: { id: BlockId.OAK_SLAB, count: 6 },
+    requiresTable: true,
+  },
+  {
+    id: 'cobble_slab',
+    name: 'Cobble Slab',
+    pattern: [[BlockId.COBBLESTONE, BlockId.COBBLESTONE, BlockId.COBBLESTONE]],
+    result: { id: BlockId.COBBLE_SLAB, count: 6 },
+    requiresTable: true,
+  },
+  {
+    id: 'ladder',
+    name: 'Ladder',
+    pattern: [
+      [ItemId.STICK, 0, ItemId.STICK],
+      [ItemId.STICK, ItemId.STICK, ItemId.STICK],
+      [ItemId.STICK, 0, ItemId.STICK],
+    ],
+    result: { id: BlockId.LADDER, count: 3 },
+    requiresTable: true,
+  },
+  {
+    id: 'bread_wheat',
+    name: 'Bread (Wheat)',
+    pattern: [[ItemId.WHEAT, ItemId.WHEAT, ItemId.WHEAT]],
+    result: { id: ItemId.BREAD, count: 1 },
+    requiresTable: true,
+  },
+  {
+    id: 'bone_meal',
+    name: 'Bone Meal',
+    shapeless: [ItemId.BONE],
+    result: { id: ItemId.BONE_MEAL, count: 3 },
+    requiresTable: false,
+  },
+  {
+    id: 'bucket',
+    name: 'Iron Bucket',
+    pattern: [
+      [ItemId.IRON_INGOT, 0, ItemId.IRON_INGOT],
+      [0, ItemId.IRON_INGOT, 0],
+    ],
+    result: { id: ItemId.BUCKET_EMPTY, count: 1 },
+    requiresTable: true,
+  },
+  {
+    id: 'flint_and_steel',
+    name: 'Flint & Steel',
+    shapeless: [ItemId.IRON_INGOT, ItemId.FLINT],
+    result: { id: ItemId.FLINT_AND_STEEL, count: 1 },
+    requiresTable: false,
+  },
+  {
+    id: 'tnt_gunpowder',
+    name: 'TNT (Classic)',
+    pattern: [
+      [ItemId.GUNPOWDER, BlockId.SAND, ItemId.GUNPOWDER],
+      [BlockId.SAND, ItemId.GUNPOWDER, BlockId.SAND],
+      [ItemId.GUNPOWDER, BlockId.SAND, ItemId.GUNPOWDER],
+    ],
+    result: { id: BlockId.TNT, count: 1 },
+    requiresTable: true,
+  },
+  {
+    id: 'bow',
+    name: 'Bow',
+    pattern: [
+      [0, ItemId.STICK, ItemId.STRING],
+      [ItemId.STICK, 0, ItemId.STRING],
+      [0, ItemId.STICK, ItemId.STRING],
+    ],
+    result: { id: ItemId.BOW, count: 1 },
+    requiresTable: true,
+  },
+  {
+    id: 'bow_wool_string',
+    name: 'String (from Wool)',
+    shapeless: [BlockId.WOOL_WHITE],
+    result: { id: ItemId.STRING, count: 4 },
+    requiresTable: false,
+  },
+  {
+    id: 'arrows',
+    name: 'Arrows',
+    pattern: [[ItemId.FLINT], [ItemId.STICK], [BlockId.WOOL_WHITE]],
+    result: { id: ItemId.ARROW, count: 6 },
+    requiresTable: true,
+  },
+  {
+    id: 'wood_hoe',
+    name: 'Wooden Hoe',
+    pattern: [[BlockId.OAK_PLANKS, BlockId.OAK_PLANKS], [0, ItemId.STICK], [0, ItemId.STICK]],
+    result: { id: ItemId.WOOD_HOE, count: 1 },
+    requiresTable: true,
+  },
+  {
+    id: 'iron_hoe',
+    name: 'Iron Hoe',
+    pattern: [[ItemId.IRON_INGOT, ItemId.IRON_INGOT], [0, ItemId.STICK], [0, ItemId.STICK]],
+    result: { id: ItemId.IRON_HOE, count: 1 },
+    requiresTable: true,
+  },
+  // Armor sets
+  ...makeArmorSet('Iron', ItemId.IRON_INGOT, ItemId.IRON_HELMET, ItemId.IRON_CHESTPLATE, ItemId.IRON_LEGGINGS, ItemId.IRON_BOOTS),
+  ...makeArmorSet('Diamond', ItemId.DIAMOND, ItemId.DIAMOND_HELMET, ItemId.DIAMOND_CHESTPLATE, ItemId.DIAMOND_LEGGINGS, ItemId.DIAMOND_BOOTS),
   // Tools helper expanded below
   ...makeToolSet('Wooden', BlockId.OAK_PLANKS, ItemId.WOOD_PICKAXE, ItemId.WOOD_AXE, ItemId.WOOD_SHOVEL, ItemId.WOOD_SWORD),
   ...makeToolSet('Stone', BlockId.COBBLESTONE, ItemId.STONE_PICKAXE, ItemId.STONE_AXE, ItemId.STONE_SHOVEL, ItemId.STONE_SWORD),
   ...makeToolSet('Iron', ItemId.IRON_INGOT, ItemId.IRON_PICKAXE, ItemId.IRON_AXE, ItemId.IRON_SHOVEL, ItemId.IRON_SWORD),
   ...makeToolSet('Diamond', ItemId.DIAMOND, ItemId.DIAMOND_PICKAXE, ItemId.DIAMOND_AXE, ItemId.DIAMOND_SHOVEL, ItemId.DIAMOND_SWORD),
 ];
+
+function makeArmorSet(
+  label: string,
+  mat: number,
+  helm: number,
+  chest: number,
+  legs: number,
+  boots: number,
+): CraftingRecipe[] {
+  return [
+    { id: `${label}_helm`.toLowerCase(), name: `${label} Helmet`, pattern: [[mat, mat, mat], [mat, 0, mat]], result: { id: helm, count: 1 }, requiresTable: true },
+    { id: `${label}_chest`.toLowerCase(), name: `${label} Chestplate`, pattern: [[mat, 0, mat], [mat, mat, mat], [mat, mat, mat]], result: { id: chest, count: 1 }, requiresTable: true },
+    { id: `${label}_legs`.toLowerCase(), name: `${label} Leggings`, pattern: [[mat, mat, mat], [mat, 0, mat], [mat, 0, mat]], result: { id: legs, count: 1 }, requiresTable: true },
+    { id: `${label}_boots`.toLowerCase(), name: `${label} Boots`, pattern: [[mat, 0, mat], [mat, 0, mat]], result: { id: boots, count: 1 }, requiresTable: true },
+  ];
+}
 
 function makeToolSet(
   label: string,

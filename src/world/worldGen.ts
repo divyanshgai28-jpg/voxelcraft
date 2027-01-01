@@ -183,7 +183,7 @@ export class WorldGenerator {
             id = BlockId.BEDROCK;
           } else if (y <= h) {
             if (this.isCaveAt(wx, y, wz, h)) {
-              id = BlockId.AIR;
+              id = y <= 9 ? BlockId.LAVA : BlockId.AIR;
             } else if (y === h) {
               if (h <= SEA_LEVEL + 1) {
                 id = biome === 'mountains' ? BlockId.GRAVEL : BlockId.SAND;
@@ -253,6 +253,61 @@ export class WorldGenerator {
             const flora = r > 0.965 ? BlockId.FLOWER_RED : r > 0.935 ? BlockId.FLOWER_YELLOW : BlockId.TALL_GRASS;
             chunk.setBlock(lx, h + 1, lz, flora);
           }
+        }
+      }
+    }
+
+    // Rare procedural exploration landmarks (strictly chunk-interior to avoid cross-chunk tearing)
+    if (Math.abs(chunk.cx) >= 2 || Math.abs(chunk.cz) >= 2) {
+      const lmHash = hashCoords(this.seed + 919, chunk.cx, 13, chunk.cz);
+      const midH = heights[8 + (8 << 4)];
+      const midBiome = biomes[8 + (8 << 4)];
+      if (lmHash < 0.045 && midH > SEA_LEVEL + 2 && midH < 90) {
+        if (midBiome === 'desert') {
+          // Sandstone Shrine with Gold Block & treasure chest
+          for (let dz = -2; dz <= 2; dz++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              chunk.setBlock(8 + dx, midH, 8 + dz, BlockId.SANDSTONE);
+              for (let dy = 1; dy <= 5; dy++) chunk.setBlock(8 + dx, midH + dy, 8 + dz, BlockId.AIR);
+            }
+          }
+          for (const [ox, oz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+            for (let dy = 1; dy <= 4; dy++) chunk.setBlock(8 + ox, midH + dy, 8 + oz, BlockId.SANDSTONE);
+          }
+          for (let dz = -2; dz <= 2; dz++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              chunk.setBlock(8 + dx, midH + 5, 8 + dz, BlockId.SANDSTONE);
+            }
+          }
+          chunk.setBlock(8, midH + 1, 8, BlockId.CHEST);
+          chunk.setBlock(8, midH + 1, 7, BlockId.GOLD_BLOCK);
+          chunk.setBlock(7, midH + 1, 8, BlockId.TORCH);
+          chunk.setBlock(9, midH + 1, 8, BlockId.TORCH);
+        } else {
+          // Mossy Stone Watchtower Ruin with Ladder & glowing lookout
+          for (let dz = -2; dz <= 2; dz++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              chunk.setBlock(8 + dx, midH, 8 + dz, BlockId.COBBLESTONE);
+              for (let dy = 1; dy <= 8; dy++) {
+                const wall = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+                const doorway = dx === 0 && dz === 2 && (dy === 1 || dy === 2);
+                const win = (dx === 0 || dz === 0) && dy === 5;
+                if (dy === 7) {
+                  chunk.setBlock(8 + dx, midH + dy, 8 + dz, BlockId.STONE_BRICKS);
+                } else if (dy === 8) {
+                  chunk.setBlock(8 + dx, midH + dy, 8 + dz, wall && (dx + dz) % 2 === 0 ? BlockId.MOSSY_COBBLE : BlockId.AIR);
+                } else if (wall && !doorway && !win) {
+                  chunk.setBlock(8 + dx, midH + dy, 8 + dz, (dx + dy + dz) % 3 === 0 ? BlockId.MOSSY_COBBLE : BlockId.STONE_BRICKS);
+                } else {
+                  chunk.setBlock(8 + dx, midH + dy, 8 + dz, BlockId.AIR);
+                }
+              }
+            }
+          }
+          for (let dy = 1; dy <= 7; dy++) chunk.setBlock(8, midH + dy, 7, BlockId.LADDER);
+          chunk.setBlock(8, midH + 1, 8, BlockId.CHEST);
+          chunk.setBlock(7, midH + 8, 7, BlockId.TORCH);
+          chunk.setBlock(9, midH + 8, 9, BlockId.TORCH);
         }
       }
     }

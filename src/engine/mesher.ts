@@ -215,7 +215,7 @@ const TERRAIN_VERT = /* glsl */ `
     vAoShade = aAoShade;
     vLight = aLight;
     vGloss = aFlags.y;
-    vIsEmitter = step(3.5, aFlags.x);
+    vIsEmitter = step(3.5, aFlags.x) + step(4.5, aFlags.x);
 
     vec4 mvPos = viewMatrix * wp;
     vFogDepth = -mvPos.z;
@@ -281,7 +281,11 @@ const TERRAIN_FRAG_OPAQUE = /* glsl */ `
     float blkB = pow(0.82, 15.0 * (1.0 - vLight.y)) * flicker;
 
     vec3 lit;
-    if (uShaders > 0.5) {
+    if (vIsEmitter > 1.5) {
+      // Flowing molten Lava glow (warm pulsing crust & golden magma veins)
+      float pulse = 0.92 + 0.14 * sin(uTime * 3.1 + vWorldPos.x * 1.7 + vWorldPos.z * 1.5);
+      lit = tex.rgb * vec3(1.45, 1.08, 0.72) * pulse;
+    } else if (uShaders > 0.5) {
       // Dynamic sun-direction diffuse + cool sky hemisphere ambient
       float ndl = max(dot(n, sDir), 0.0);
       float sunMask = smoothstep(0.45, 0.96, vLight.x) * smoothstep(-0.08, 0.2, sDir.y);
@@ -552,14 +556,57 @@ export function buildChunkMesh(
           emitBox(opaqueBuf, lx, y, lz, wx, wz, 1 / 16, 0, 1 / 16, 15 / 16, 1, 15 / 16, def.tiles, tileUV, world);
           continue;
         }
+        if (def.shape === 'bed') {
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0.04, 0, 0.04, 0.96, 0.5625, 0.96, def.tiles, tileUV, world);
+          continue;
+        }
+        if (def.shape === 'chest') {
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16, def.tiles, tileUV, world);
+          continue;
+        }
+        if (def.shape === 'slab') {
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 0, 1, 0.5, 1, def.tiles, tileUV, world);
+          continue;
+        }
+        if (def.shape === 'door') {
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 13 / 16, 1, 1, 1, def.tiles, tileUV, world);
+          continue;
+        }
+        if (def.shape === 'door_open') {
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 0, 3 / 16, 1, 1, def.tiles, tileUV, world);
+          continue;
+        }
+        if (def.shape === 'fence') {
+          // Center post
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16, def.tiles, tileUV, world);
+          // Connect horizontal rails to adjacent fences or solid blocks
+          const conn = (ox: number, oz: number) => {
+            const nid = world.getBlock(wx + ox, y, wz + oz);
+            return nid === BlockId.OAK_FENCE || isBlockOpaque(nid);
+          };
+          if (conn(1, 0)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 10 / 16, 0.35, 7 / 16, 1, 0.52, 9 / 16, def.tiles, tileUV, world);
+          if (conn(-1, 0)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0.35, 7 / 16, 6 / 16, 0.52, 9 / 16, def.tiles, tileUV, world);
+          if (conn(0, 1)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 7 / 16, 0.35, 10 / 16, 9 / 16, 0.52, 1, def.tiles, tileUV, world);
+          if (conn(0, -1)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 7 / 16, 0.35, 0, 9 / 16, 0.52, 6 / 16, def.tiles, tileUV, world);
+          if (conn(1, 0)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 10 / 16, 0.72, 7 / 16, 1, 0.89, 9 / 16, def.tiles, tileUV, world);
+          if (conn(-1, 0)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0.72, 7 / 16, 6 / 16, 0.89, 9 / 16, def.tiles, tileUV, world);
+          if (conn(0, 1)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 7 / 16, 0.72, 10 / 16, 9 / 16, 0.89, 1, def.tiles, tileUV, world);
+          if (conn(0, -1)) emitBox(opaqueBuf, lx, y, lz, wx, wz, 7 / 16, 0.72, 0, 9 / 16, 0.89, 6 / 16, def.tiles, tileUV, world);
+          continue;
+        }
+        if (def.shape === 'ladder') {
+          emitLadder(opaqueBuf, lx, y, lz, wx, wz, tileUV(def.tiles.side), world);
+          continue;
+        }
 
         const isWater = def.shape === 'water';
+        const isLava = def.shape === 'lava';
         const isLeaf = id === BlockId.OAK_LEAVES || id === BlockId.SPRUCE_LEAVES;
-        const isEmitter = def.lightEmit >= 12;
+        const isEmitter = def.lightEmit >= 12 && !isLava;
         const gloss = getBlockGloss(id);
         const targetBuf = def.transparent ? transBuf : opaqueBuf;
         const aboveId = world.getBlock(wx, y + 1, wz);
-        const lowerWaterTop = isWater && aboveId !== BlockId.WATER;
+        const lowerWaterTop = (isWater || isLava) && aboveId !== id;
         const topY = lowerWaterTop ? WATER_TOP_HEIGHT : 1.0;
 
         for (let f = 0; f < 6; f++) {
@@ -570,8 +617,8 @@ export function buildChunkMesh(
           const neighborId = world.getBlock(nx, ny, nz);
 
           if (ny < 0) continue;
-          if (isWater) {
-            if (neighborId === BlockId.WATER) continue;
+          if (isWater || isLava) {
+            if (neighborId === id) continue;
             if (f !== 0 && isBlockOpaque(neighborId)) continue;
           } else if (def.transparent) {
             if (neighborId === id) continue;
@@ -606,7 +653,7 @@ export function buildChunkMesh(
 
           for (let v = 0; v < 4; v++) {
             const c = face.corners[v];
-            const vy = isWater && c[1] === 1 ? topY : c[1];
+            const vy = (isWater || isLava) && c[1] === 1 ? topY : c[1];
             targetBuf.positions.push(lx + c[0], y + vy, lz + c[2]);
             targetBuf.normals.push(face.dir[0], face.dir[1], face.dir[2]);
             targetBuf.uvs.push(uvPairs[v][0], uvPairs[v][1]);
@@ -626,7 +673,7 @@ export function buildChunkMesh(
               def.lightEmit > 0 ? 1.0 : nSky,
               def.lightEmit > 0 ? def.lightEmit / 15 : nBlk,
             );
-            const animFlag = isEmitter ? 4.0 : isWater && c[1] === 1 && lowerWaterTop ? 3.0 : isLeaf ? 2.0 : 0.0;
+            const animFlag = isLava ? 5.0 : isEmitter ? 4.0 : isWater && c[1] === 1 && lowerWaterTop ? 3.0 : isLeaf ? 2.0 : 0.0;
             targetBuf.flags.push(animFlag, gloss);
           }
 
@@ -712,6 +759,43 @@ function emitTorch(buf: GeoBuffers, lx: number, y: number, lz: number, uv: TileU
   }
 }
 
+function emitLadder(
+  buf: GeoBuffers,
+  lx: number,
+  y: number,
+  lz: number,
+  wx: number,
+  wz: number,
+  uv: TileUV,
+  world: MeshWorldReader,
+): void {
+  const sky = world.getSkyLight(wx, y, wz) / 15;
+  const blk = world.getBlockLight(wx, y, wz) / 15;
+  const uvPairs: ReadonlyArray<[number, number]> = [[uv.u0, uv.v1], [uv.u1, uv.v1], [uv.u1, uv.v0], [uv.u0, uv.v0]];
+  // Attach flat to whichever adjacent side is solid (default -Z wall)
+  let pts: [[number, number, number], [number, number, number], [number, number, number], [number, number, number]];
+  let n: [number, number, number];
+  if (isBlockOpaque(world.getBlock(wx, y, wz - 1))) {
+    pts = [[0, 0, 0.06], [1, 0, 0.06], [1, 1, 0.06], [0, 1, 0.06]]; n = [0, 0, 1];
+  } else if (isBlockOpaque(world.getBlock(wx, y, wz + 1))) {
+    pts = [[1, 0, 0.94], [0, 0, 0.94], [0, 1, 0.94], [1, 1, 0.94]]; n = [0, 0, -1];
+  } else if (isBlockOpaque(world.getBlock(wx - 1, y, wz))) {
+    pts = [[0.06, 0, 1], [0.06, 0, 0], [0.06, 1, 0], [0.06, 1, 1]]; n = [1, 0, 0];
+  } else {
+    pts = [[0.94, 0, 0], [0.94, 0, 1], [0.94, 1, 1], [0.94, 1, 0]]; n = [-1, 0, 0];
+  }
+  const base = buf.positions.length / 3;
+  for (let v = 0; v < 4; v++) {
+    buf.positions.push(lx + pts[v][0], y + pts[v][1], lz + pts[v][2]);
+    buf.normals.push(n[0], n[1], n[2]);
+    buf.uvs.push(uvPairs[v][0], uvPairs[v][1]);
+    buf.aoShade.push(0.92);
+    buf.light.push(sky, blk);
+    buf.flags.push(0.0, 0.0);
+  }
+  buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
 function emitBox(
   buf: GeoBuffers,
   lx: number,
@@ -725,7 +809,7 @@ function emitBox(
   maxX: number,
   maxY: number,
   maxZ: number,
-  tiles: { top: number; bottom: number; side: number },
+  tiles: { top: number; bottom: number; side: number; front?: number },
   tileUV: (tile: number) => TileUV,
   world: MeshWorldReader,
 ): void {
@@ -736,7 +820,7 @@ function emitBox(
     { n: [0, -1, 0], tile: tiles.bottom, shade: FACE_SHADE.BOTTOM, pts: [[minX, minY, minZ], [maxX, minY, minZ], [maxX, minY, maxZ], [minX, minY, maxZ]] },
     { n: [1, 0, 0], tile: tiles.side, shade: FACE_SHADE.X, pts: [[maxX, minY, maxZ], [maxX, minY, minZ], [maxX, maxY, minZ], [maxX, maxY, maxZ]] },
     { n: [-1, 0, 0], tile: tiles.side, shade: FACE_SHADE.X, pts: [[minX, minY, minZ], [minX, minY, maxZ], [minX, maxY, maxZ], [minX, maxY, minZ]] },
-    { n: [0, 0, 1], tile: tiles.side, shade: FACE_SHADE.Z, pts: [[minX, minY, maxZ], [maxX, minY, maxZ], [maxX, maxY, maxZ], [minX, maxY, maxZ]] },
+    { n: [0, 0, 1], tile: tiles.front ?? tiles.side, shade: FACE_SHADE.Z, pts: [[minX, minY, maxZ], [maxX, minY, maxZ], [maxX, maxY, maxZ], [minX, maxY, maxZ]] },
     { n: [0, 0, -1], tile: tiles.side, shade: FACE_SHADE.Z, pts: [[maxX, minY, minZ], [minX, minY, minZ], [minX, maxY, minZ], [maxX, maxY, minZ]] },
   ];
   for (const bf of boxFaces) {

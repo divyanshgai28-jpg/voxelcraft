@@ -1,22 +1,16 @@
-# VoxelCraft (v4.0)
+# VoxelCraft (v5.0 — Complete Edition)
 
-A Minecraft-style voxel sandbox game built with **TypeScript (strict) + Vite + Three.js (WebGL2)** and packaged as an offline **Android APK via Capacitor**, tuned for mobile phones and tablets (e.g. **Samsung Galaxy Tab S10 FE**).
+A full-featured, memory-lean Minecraft-style voxel sandbox game built with **TypeScript (strict) + Vite + Three.js (WebGL2)** and packaged as an offline **Android APK via Capacitor**.
 
 - **Live Web Demo (GitHub Pages):** https://divyanshgai28-jpg.github.io/voxelcraft/
-- **Direct Android APK Download (v4.0.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v4.0.0/VoxelCraft-debug.apk
+- **Direct Android APK Download (v5.0.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v5.0.0/VoxelCraft-debug.apk
 
-## What's New in v4.0
-- **Memory & VRAM Optimizations (Mobile-First):**
-  - Chunk index buffers automatically use `Uint16BufferAttribute` whenever `vertCount <= 65,535` (cutting GPU index-buffer VRAM by 50%).
-  - Shared global `BoxGeometry` / `MeshLambertMaterial` pools for **mobs**, **particles** (recycled free-list capped at 72 active), **held arm/item cards**, and **dropped items** — zero per-entity GPU leaks.
-  - Cross-chunk `pendingBlocks` pruning (`prunePendingOutside`) bounds RAM while exploring far from spawn.
-  - Touch-device defaults tuned to `4`-chunk render distance (slider `2..8`), `1.25×` balanced pixel ratio cap, and `2` chunks/frame streaming budget.
-  - Live **F3 GPU/RAM diagnostics** (`Geo / Tex / JS Heap MB`) and full `dispose()` cleanup.
-- **New Gameplay & Polish:**
-  - **Cows** (brown/white spotted, horned) that drop **Raw Beef** → smelt in the Furnace into **Cooked Steak** (`+9` hunger).
-  - **Cozy Bed** inside the starter cabin (also craftable at a 3×3 Crafting Table with 3 White Wool + 3 Oak Planks): sleep at dusk/night to skip to dawn, restore health, and persist your respawn point.
-  - **Dynamic Rain weather** (`Clear` / `Rain: ON` toggle) with falling streaks, overcast sky/fog dimming, and hidden daytime pollen.
-  - **Water splashes**, **sprint dust puffs**, **held-item camera look sway**, top-center **Compass (`N/NE/E/...`)**, and **low-HP pulse / low-hunger shake** vital bar alerts.
+## What's New in v5.0
+- **Combat & Hostiles Overhaul:** **Creepers** (sneak, hiss, swell, flash & explode into real craters, drop Gunpowder), **Skeletons** (bow & arcing bone arrows, drop Bones & Arrows), **Zombies**, **critical jump-hits** (`1.5×` damage + gold sparks + crunch SFX), **Bow & Arrows** for ranged play, **contact blob shadows** under every mob, and **Iron / Diamond Armor sets** with a live Armor Shield bar (up to 80% damage mitigation).
+- **Live TNT, Lava & Obsidian:** Ignitable **TNT** (`Flint & Steel` or tap/right-click) with swelling white fuse, chain reactions, blast craters, screen shake, and boom audio; underground glowing **Lava pools** (`Y = 4..9`) with shader pulse; **Iron Buckets** to scoop/pour Water & Lava (**Water + Lava → Obsidian** with steam fizz!).
+- **Persistent Chests, Authentic 3D Shapes & Building:** Real 27-slot persistent **Chests** (IndexedDB v2), working double-half **Oak Doors**, wall-mounted climbable **Ladders**, connecting **Oak Fences**, half-height **Oak & Cobble Slabs** (with `0.5` physics collisions!), and low-profile **Cozy Bed**.
+- **Farming, Saplings & Landmarks:** **Hoes**, dry/hydrated **Farmland**, 3-stage **Wheat**, **Bone Meal** instant growth, natural **Sapling → Oak Tree** growth, **Watchtower Ruins** (ladders, torches, loot chest), **Desert Sandstone Shrines** (gold block + loot chest), and a fully stocked **Upgraded Starter Cabin**!
+- **Progression, Radar & Rich Audio:** Glowing magnetizing **XP Orbs** + **Level Bar**, **13 Advancements / Goals** with celebratory popups, live top-right **Pixel Minimap Radar** (biomes, Bed pin, animal/hostile dots, heading arrow), **procedural rain ambience** + 11 new foley SFX, and Settings for **FOV (`60–100°`)**, **View Bobbing**, **Minimap**, and **3D Clouds**.
 
 ## Core Features
 - **Decoupled Two-Loop Engine:** 20 TPS fixed logic clock (furnaces, hunger, oxygen, day/night, drops) + 60 Hz fixed physics (`dt <= 0.05s`) + WebGL2 rendering.

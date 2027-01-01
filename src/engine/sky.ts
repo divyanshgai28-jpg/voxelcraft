@@ -306,4 +306,8 @@ export class SkySystem {
 
     return this.state;
   }
+
+  setCloudsVisible(visible: boolean): void {
+    this.cloudGroup.visible = visible;
+  }
 }

@@ -485,10 +485,32 @@ export function createAtlas(): AtlasAssets {
   paintCobble(ctx, Tile.MOSSY_COBBLE, true);
   paintBricks(ctx, Tile.STONE_BRICKS, '#828282', '#525252', 58);
 
-  paintNoiseTile(ctx, Tile.CHEST_TOP, '#9d6a32', 59, 14);
-  paintNoiseTile(ctx, Tile.CHEST_SIDE, '#92612b', 60, 14);
-  paintNoiseTile(ctx, Tile.CHEST_FRONT, '#92612b', 61, 14);
-  paintNoiseTile(ctx, Tile.LADDER, '#8a6236', 62, 12);
+  drawTilePixels(ctx, Tile.CHEST_TOP, (x, y) => {
+    const rim = x === 0 || x === 15 || y === 0 || y === 15;
+    if (rim) return [64, 42, 20, 255];
+    const c = shadeRgb(hexToRgb('#a67136'), y % 3 === 0 ? 0.92 : 1.0, (noise(59, x, y) - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+  drawTilePixels(ctx, Tile.CHEST_SIDE, (x, y) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15 || y === 5) return [60, 39, 18, 255];
+    const c = shadeRgb(hexToRgb('#95622a'), y < 5 ? 1.06 : 0.94, (noise(60, x, y) - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+  drawTilePixels(ctx, Tile.CHEST_FRONT, (x, y) => {
+    if (x >= 6 && x <= 9 && y >= 4 && y <= 8) {
+      return y === 5 || y === 6 ? [232, 198, 72, 255] : [182, 146, 36, 255]; // brass latch!
+    }
+    if (x === 0 || x === 15 || y === 0 || y === 15 || y === 5) return [60, 39, 18, 255];
+    const c = shadeRgb(hexToRgb('#9b662c'), y < 5 ? 1.06 : 0.94, (noise(61, x, y) - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+  drawTilePixels(ctx, Tile.LADDER, (x, y) => {
+    const rail = x === 2 || x === 3 || x === 12 || x === 13;
+    const rung = (y === 2 || y === 3 || y === 7 || y === 8 || y === 12 || y === 13) && x >= 1 && x <= 14;
+    if (!rail && !rung) return [0, 0, 0, 0];
+    const c = shadeRgb(hexToRgb(rung && !rail ? '#b3834a' : '#8b5f32'), 1, (noise(62, x, y) - 0.5) * 16);
+    return [c[0], c[1], c[2], 255];
+  });
 
   drawTilePixels(ctx, Tile.TNT_TOP, (x, y) => {
     const c = shadeRgb(hexToRgb(x % 4 === 0 || y % 4 === 0 ? '#a82a24' : '#db372e'), 1, (noise(63, x, y) - 0.5) * 14);
@@ -535,6 +557,55 @@ export function createAtlas(): AtlasAssets {
     if ((x >= 1 && x <= 3) || (x >= 12 && x <= 14)) return [104, 68, 34, 255];
     return [0, 0, 0, 0];
   });
+
+  // Molten Lava (vivid orange-gold magma veins)
+  drawTilePixels(ctx, Tile.LAVA, (x, y) => {
+    const w = Math.sin(x * 0.7 + y * 0.35) * 0.5 + Math.cos(y * 0.85 - x * 0.4) * 0.5;
+    const n = (noise(71, x, y) - 0.5) * 0.3;
+    const hot = w + n;
+    if (hot > 0.45) return [255, 224, 68, 255];
+    if (hot > 0.0) return [245, 118, 20, 255];
+    return [198, 52, 12, 255];
+  });
+
+  // Oak Door (framed panel + brass doorknob)
+  drawTilePixels(ctx, Tile.OAK_DOOR, (x, y) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15) return [84, 56, 28, 255];
+    if (x >= 11 && x <= 13 && y >= 7 && y <= 9) return [228, 198, 86, 255];
+    const windowPanel = y >= 2 && y <= 5 && ((x >= 3 && x <= 6) || (x >= 9 && x <= 12));
+    if (windowPanel) return [132, 174, 198, 185];
+    const lowerPanel = y >= 8 && y <= 13 && ((x >= 3 && x <= 6) || (x >= 9 && x <= 12));
+    const c = shadeRgb(hexToRgb(lowerPanel ? '#996a38' : '#b2824b'), x % 4 === 0 ? 0.92 : 1.0, (noise(72, x, y) - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+
+  // Dry & Hydrated Farmland (furrowed soil rows)
+  drawTilePixels(ctx, Tile.FARMLAND, (x, y) => {
+    const furrow = y % 4 === 1 || y % 4 === 2;
+    const c = shadeRgb(hexToRgb(furrow ? '#6e4c2e' : '#855c37'), 1, (noise(73, x, y) - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+  drawTilePixels(ctx, Tile.FARMLAND_WET, (x, y) => {
+    const furrow = y % 4 === 1 || y % 4 === 2;
+    const c = shadeRgb(hexToRgb(furrow ? '#3c2514' : '#4e331e'), 1, (noise(74, x, y) - 0.5) * 10);
+    return [c[0], c[1], c[2], 255];
+  });
+
+  // 3 Wheat growth stages (sprout -> growing green-gold -> ripe golden!)
+  const paintWheat = (tile: Tile, height: number, hexMain: string, hexTip: string) => {
+    drawTilePixels(ctx, tile, (x, y) => {
+      if (y < 16 - height) return [0, 0, 0, 0];
+      if ((x === 2 || x === 5 || x === 8 || x === 11 || x === 13) && y >= 16 - height + ((x * 3) % 3)) {
+        const tip = y <= 16 - height + 3;
+        const c = hexToRgb(tip ? hexTip : hexMain);
+        return [c[0], c[1], c[2], 255];
+      }
+      return [0, 0, 0, 0];
+    });
+  };
+  paintWheat(Tile.WHEAT_1, 5, '#4e912d', '#7cc246');
+  paintWheat(Tile.WHEAT_2, 10, '#69992b', '#c6c942');
+  paintWheat(Tile.WHEAT_3, 15, '#c99b2a', '#fae052');
 
   // Main Three.js atlas texture (NearestFilter, NO mipmaps, SRGBColorSpace)
   const texture = new THREE.CanvasTexture(canvas);
@@ -605,7 +676,7 @@ export function createAtlas(): AtlasAssets {
 
     if (id > 0 && id < 200) {
       const def = getBlockDef(id);
-      if (def.shape === 'cross' || def.shape === 'torch') {
+      if (def.shape === 'cross' || def.shape === 'torch' || def.shape === 'ladder' || def.shape === 'door' || def.shape === 'door_open') {
         const tx = (def.tiles.side % ATLAS_TILES_PER_ROW) * TILE_SIZE;
         const ty = Math.floor(def.tiles.side / ATLAS_TILES_PER_ROW) * TILE_SIZE;
         ictx.drawImage(canvas, tx, ty, 16, 16, 2, 2, 28, 28);
@@ -704,6 +775,100 @@ export function createAtlas(): AtlasAssets {
       sctx.fillStyle = '#5e733b'; sctx.fillRect(4, 4, 8, 8);
       sctx.fillStyle = '#8b4338'; sctx.fillRect(5, 5, 6, 6);
       sctx.fillStyle = '#738c46'; sctx.fillRect(5, 9, 4, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.LEATHER) {
+      sctx.fillStyle = '#784421'; sctx.fillRect(3, 4, 10, 9);
+      sctx.fillStyle = '#a66232'; sctx.fillRect(4, 5, 8, 7);
+      sctx.fillStyle = '#c47e48'; sctx.fillRect(5, 6, 3, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.BONE) {
+      sctx.fillStyle = '#ebe6d8';
+      for (let i = 0; i < 8; i++) sctx.fillRect(4 + i, 10 - i, 2, 2);
+      sctx.fillRect(2, 10, 3, 3); sctx.fillRect(11, 2, 3, 3);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.BONE_MEAL) {
+      sctx.fillStyle = '#d9d9d9'; sctx.fillRect(5, 6, 6, 6);
+      sctx.fillStyle = '#ffffff'; sctx.fillRect(4, 7, 8, 4); sctx.fillRect(6, 4, 4, 8);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.STRING) {
+      sctx.fillStyle = '#e5e5e5';
+      sctx.fillRect(4, 4, 2, 6); sctx.fillRect(6, 9, 4, 2); sctx.fillRect(9, 4, 2, 6); sctx.fillRect(5, 3, 5, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.GUNPOWDER) {
+      sctx.fillStyle = '#383838'; sctx.fillRect(4, 7, 8, 5);
+      sctx.fillStyle = '#5c5c5c'; sctx.fillRect(5, 5, 6, 6);
+      sctx.fillStyle = '#888888'; sctx.fillRect(6, 6, 2, 2); sctx.fillRect(9, 8, 2, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.ARROW) {
+      sctx.fillStyle = '#8c5e30';
+      for (let i = 0; i < 9; i++) sctx.fillRect(3 + i, 11 - i, 2, 2);
+      sctx.fillStyle = '#d9d9d9'; sctx.fillRect(10, 2, 4, 3); sctx.fillRect(12, 2, 2, 5);
+      sctx.fillStyle = '#f2ede4'; sctx.fillRect(2, 11, 3, 3);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.WHEAT) {
+      sctx.fillStyle = '#b08620'; sctx.fillRect(3, 10, 10, 2);
+      sctx.fillStyle = '#deb532'; sctx.fillRect(3, 6, 10, 4);
+      sctx.fillStyle = '#fae052'; sctx.fillRect(4, 3, 8, 3);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.SEEDS) {
+      sctx.fillStyle = '#528a2d'; sctx.fillRect(4, 9, 2, 3); sctx.fillRect(8, 5, 2, 3); sctx.fillRect(11, 8, 2, 3);
+      sctx.fillStyle = '#7ec24a'; sctx.fillRect(5, 7, 2, 2); sctx.fillRect(9, 10, 2, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.FLINT) {
+      sctx.fillStyle = '#2d2d30'; sctx.fillRect(4, 5, 8, 8);
+      sctx.fillStyle = '#55555c'; sctx.fillRect(5, 4, 6, 6);
+      sctx.fillStyle = '#7e7e8a'; sctx.fillRect(6, 5, 2, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.FLINT_AND_STEEL) {
+      sctx.fillStyle = '#d4d4d4'; sctx.fillRect(8, 3, 5, 7); sctx.fillRect(10, 3, 3, 2);
+      sctx.fillStyle = '#333338'; sctx.fillRect(3, 8, 5, 5);
+      sctx.fillStyle = '#ff982e'; sctx.fillRect(7, 6, 2, 2);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.BOW) {
+      sctx.fillStyle = '#8a5a2c';
+      sctx.fillRect(4, 3, 2, 10); sctx.fillRect(6, 2, 3, 2); sctx.fillRect(6, 12, 3, 2); sctx.fillRect(9, 3, 2, 2); sctx.fillRect(9, 11, 2, 2);
+      sctx.fillStyle = '#e5e5e5'; sctx.fillRect(10, 4, 1, 8);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.WOOD_HOE || id === ItemId.IRON_HOE) {
+      sctx.fillStyle = '#8c5e30';
+      for (let i = 0; i < 8; i++) sctx.fillRect(3 + i, 12 - i, 2, 2);
+      sctx.fillStyle = id === ItemId.IRON_HOE ? '#dadada' : '#9f703d';
+      sctx.fillRect(5, 2, 7, 3); sctx.fillRect(10, 4, 3, 3);
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id === ItemId.BUCKET_EMPTY || id === ItemId.BUCKET_WATER || id === ItemId.BUCKET_LAVA) {
+      sctx.fillStyle = '#9e9e9e'; sctx.fillRect(3, 5, 10, 8); sctx.fillRect(4, 12, 8, 2);
+      sctx.fillStyle = '#d4d4d4'; sctx.fillRect(4, 6, 8, 6);
+      sctx.fillStyle = id === ItemId.BUCKET_WATER ? '#2f82e8' : id === ItemId.BUCKET_LAVA ? '#ff7315' : '#636363';
+      sctx.fillRect(4, 5, 8, 3);
+      if (id === ItemId.BUCKET_LAVA) { sctx.fillStyle = '#ffe04d'; sctx.fillRect(6, 5, 4, 2); }
+      ictx.drawImage(small, 0, 0, 32, 32);
+    } else if (id >= 270 && id <= 283) {
+      const isDia = id >= 280;
+      const base = isDia ? '#34d8cf' : '#cfcfcf';
+      const hi = isDia ? '#a8fffb' : '#ffffff';
+      const dk = isDia ? '#1c8c86' : '#808080';
+      const slot = id % 10;
+      sctx.fillStyle = dk;
+      if (slot === 0) { // Helmet
+        sctx.fillRect(3, 4, 10, 8);
+        sctx.fillStyle = base; sctx.fillRect(4, 5, 8, 6);
+        sctx.fillStyle = hi; sctx.fillRect(4, 5, 5, 2);
+        sctx.clearRect(5, 8, 6, 4);
+      } else if (slot === 1) { // Chestplate
+        sctx.fillRect(2, 3, 12, 10);
+        sctx.fillStyle = base; sctx.fillRect(3, 4, 10, 8);
+        sctx.fillStyle = hi; sctx.fillRect(4, 4, 4, 3);
+        sctx.clearRect(6, 3, 4, 2);
+      } else if (slot === 2) { // Leggings
+        sctx.fillRect(3, 3, 10, 11);
+        sctx.fillStyle = base; sctx.fillRect(4, 4, 8, 9);
+        sctx.fillStyle = hi; sctx.fillRect(4, 4, 3, 4);
+        sctx.clearRect(7, 8, 2, 6);
+      } else { // Boots
+        sctx.fillRect(2, 8, 5, 5); sctx.fillRect(9, 8, 5, 5);
+        sctx.fillStyle = base; sctx.fillRect(3, 9, 3, 3); sctx.fillRect(10, 9, 3, 3);
+        sctx.fillStyle = hi; sctx.fillRect(3, 9, 2, 1); sctx.fillRect(10, 9, 2, 1);
+      }
       ictx.drawImage(small, 0, 0, 32, 32);
     } else {
       // Tools

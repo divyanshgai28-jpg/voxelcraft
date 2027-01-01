@@ -17,6 +17,11 @@ export interface FurnaceState {
   cookTime: number; // ticks progressed toward 200 (10s)
 }
 
+export interface ChestState {
+  key: string; // "wx,wy,wz"
+  slots: (InventorySlot | null)[]; // 27 slots
+}
+
 export interface GameSettings {
   renderDistance: number; // 2..8
   sensitivity: number; // 0.4..2.5
@@ -28,6 +33,10 @@ export interface GameSettings {
   showF3: boolean;
   invertY: boolean;
   shadersEnabled: boolean;
+  fov: number; // 60..100
+  viewBobbing: boolean;
+  showMinimap: boolean;
+  showClouds: boolean;
 }
 
 const isTouchDevice =
@@ -45,6 +54,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showF3: false,
   invertY: false,
   shadersEnabled: true,
+  fov: 75,
+  viewBobbing: true,
+  showMinimap: true,
+  showClouds: true,
 };
 
 export interface PlayerSaveState {
@@ -62,6 +75,10 @@ export interface PlayerSaveState {
   spawnX?: number;
   spawnY?: number;
   spawnZ?: number;
+  armor?: (InventorySlot | null)[]; // 4 slots: helmet, chest, legs, boots
+  xp?: number;
+  level?: number;
+  achievements?: string[];
 }
 
 export interface WorldMetadata {
@@ -86,6 +103,7 @@ export interface WorldExportPayload {
   player: PlayerSaveState;
   chunks: { key: string; edits: [number, number][] }[];
   furnaces: FurnaceState[];
+  chests?: ChestState[];
 }
 
 export interface RaycastHit {
@@ -123,6 +141,8 @@ export type UIMode =
   | 'inventory'
   | 'crafting_table'
   | 'furnace'
+  | 'chest'
   | 'creative'
   | 'settings'
+  | 'goals'
   | 'dead';

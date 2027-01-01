@@ -69,6 +69,13 @@ export const enum Tile {
   ICE = 63,
   BED_TOP = 64,
   BED_SIDE = 65,
+  LAVA = 66,
+  OAK_DOOR = 67,
+  FARMLAND = 68,
+  FARMLAND_WET = 69,
+  WHEAT_1 = 70,
+  WHEAT_2 = 71,
+  WHEAT_3 = 72,
 }
 
 export const enum BlockId {
@@ -122,10 +129,36 @@ export const enum BlockId {
   TNT = 47,
   ICE = 48,
   BED = 49,
+  CHEST = 50,
+  OAK_DOOR_CLOSED = 51,
+  OAK_DOOR_OPEN = 52,
+  LAVA = 53,
+  OAK_FENCE = 54,
+  OAK_SLAB = 55,
+  COBBLE_SLAB = 56,
+  LADDER = 57,
+  FARMLAND = 58,
+  FARMLAND_WET = 59,
+  WHEAT_1 = 60,
+  WHEAT_2 = 61,
+  WHEAT_3 = 62,
 }
 
-export type ToolCategory = 'none' | 'pickaxe' | 'axe' | 'shovel';
-export type BlockRenderShape = 'cube' | 'water' | 'cross' | 'torch' | 'cactus';
+export type ToolCategory = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe';
+export type BlockRenderShape =
+  | 'cube'
+  | 'water'
+  | 'lava'
+  | 'cross'
+  | 'torch'
+  | 'cactus'
+  | 'bed'
+  | 'chest'
+  | 'door'
+  | 'door_open'
+  | 'fence'
+  | 'slab'
+  | 'ladder';
 export type BlockSoundGroup = 'stone' | 'grass' | 'wood' | 'sand' | 'glass' | 'leaves' | 'snow' | 'water' | 'wool';
 
 export interface BlockDef {
@@ -143,7 +176,7 @@ export interface BlockDef {
   dropItem: number; // 0 = no drop (ItemId matches BlockId for blocks < 200)
   dropCount: number;
   replaceable?: boolean;
-  interactive?: 'crafting_table' | 'furnace' | 'bed';
+  interactive?: 'crafting_table' | 'furnace' | 'bed' | 'chest' | 'door' | 'tnt';
   sound: BlockSoundGroup;
   tiles: {
     top: Tile;
@@ -411,7 +444,9 @@ export const BLOCK_DEFS: Record<number, BlockDef> = {
     minToolTier: 1,
   }),
   [BlockId.TNT]: {
-    ...fullCube(BlockId.TNT, 'TNT', Tile.TNT_SIDE, 0.4, 'none', 'grass', '#db352c'),
+    ...fullCube(BlockId.TNT, 'TNT', Tile.TNT_SIDE, 0.4, 'none', 'grass', '#db352c', {
+      interactive: 'tnt',
+    }),
     tiles: { top: Tile.TNT_TOP, bottom: Tile.TNT_TOP, side: Tile.TNT_SIDE },
   },
   [BlockId.ICE]: fullCube(BlockId.ICE, 'Ice', Tile.ICE, 0.8, 'pickaxe', 'glass', '#a2d5f5', {
@@ -422,10 +457,96 @@ export const BLOCK_DEFS: Record<number, BlockDef> = {
   }),
   [BlockId.BED]: {
     ...fullCube(BlockId.BED, 'Cozy Bed', Tile.BED_SIDE, 0.8, 'axe', 'wool', '#c83a32', {
+      opaque: false,
+      shape: 'bed',
+      lightAttenuate: 0,
       interactive: 'bed',
     }),
     tiles: { top: Tile.BED_TOP, bottom: Tile.OAK_PLANKS, side: Tile.BED_SIDE },
   },
+  [BlockId.CHEST]: {
+    ...fullCube(BlockId.CHEST, 'Chest', Tile.CHEST_SIDE, 1.8, 'axe', 'wood', '#9c6e3b', {
+      opaque: false,
+      shape: 'chest',
+      lightAttenuate: 0,
+      interactive: 'chest',
+    }),
+    tiles: { top: Tile.CHEST_TOP, bottom: Tile.CHEST_TOP, side: Tile.CHEST_SIDE, front: Tile.CHEST_FRONT },
+  },
+  [BlockId.OAK_DOOR_CLOSED]: {
+    ...fullCube(BlockId.OAK_DOOR_CLOSED, 'Oak Door', Tile.OAK_DOOR, 2.0, 'axe', 'wood', '#8c6239', {
+      opaque: false,
+      shape: 'door',
+      lightAttenuate: 0,
+      interactive: 'door',
+    }),
+    tiles: { top: Tile.OAK_PLANKS, bottom: Tile.OAK_PLANKS, side: Tile.OAK_DOOR },
+  },
+  [BlockId.OAK_DOOR_OPEN]: {
+    ...fullCube(BlockId.OAK_DOOR_OPEN, 'Oak Door', Tile.OAK_DOOR, 2.0, 'axe', 'wood', '#8c6239', {
+      solid: false,
+      opaque: false,
+      shape: 'door_open',
+      lightAttenuate: 0,
+      interactive: 'door',
+      dropItem: BlockId.OAK_DOOR_CLOSED,
+    }),
+    tiles: { top: Tile.OAK_PLANKS, bottom: Tile.OAK_PLANKS, side: Tile.OAK_DOOR },
+  },
+  [BlockId.LAVA]: fullCube(BlockId.LAVA, 'Lava', Tile.LAVA, -1, 'none', 'water', '#ff6a00', {
+    solid: false,
+    opaque: false,
+    transparent: false,
+    shape: 'lava',
+    lightEmit: 15,
+    lightAttenuate: 0,
+    dropItem: 0,
+    dropCount: 0,
+    replaceable: true,
+  }),
+  [BlockId.OAK_FENCE]: fullCube(BlockId.OAK_FENCE, 'Oak Fence', Tile.OAK_PLANKS, 1.5, 'axe', 'wood', '#a57c4b', {
+    opaque: false,
+    shape: 'fence',
+    lightAttenuate: 0,
+  }),
+  [BlockId.OAK_SLAB]: fullCube(BlockId.OAK_SLAB, 'Oak Slab', Tile.OAK_PLANKS, 1.4, 'axe', 'wood', '#b38b59', {
+    opaque: false,
+    shape: 'slab',
+    lightAttenuate: 0,
+  }),
+  [BlockId.COBBLE_SLAB]: fullCube(BlockId.COBBLE_SLAB, 'Cobble Slab', Tile.COBBLESTONE, 2.0, 'pickaxe', 'stone', '#7a7a7a', {
+    opaque: false,
+    shape: 'slab',
+    minToolTier: 1,
+    lightAttenuate: 0,
+  }),
+  [BlockId.LADDER]: fullCube(BlockId.LADDER, 'Ladder', Tile.LADDER, 0.5, 'axe', 'wood', '#9f703d', {
+    solid: false,
+    opaque: false,
+    shape: 'ladder',
+    lightAttenuate: 0,
+  }),
+  [BlockId.FARMLAND]: {
+    ...fullCube(BlockId.FARMLAND, 'Farmland', Tile.DIRT, 0.7, 'shovel', 'grass', '#6e4c2e', {
+      dropItem: BlockId.DIRT,
+    }),
+    tiles: { top: Tile.FARMLAND, bottom: Tile.DIRT, side: Tile.DIRT },
+  },
+  [BlockId.FARMLAND_WET]: {
+    ...fullCube(BlockId.FARMLAND_WET, 'Hydrated Soil', Tile.DIRT, 0.7, 'shovel', 'grass', '#462c18', {
+      dropItem: BlockId.DIRT,
+    }),
+    tiles: { top: Tile.FARMLAND_WET, bottom: Tile.DIRT, side: Tile.DIRT },
+  },
+  [BlockId.WHEAT_1]: fullCube(BlockId.WHEAT_1, 'Wheat Sprout', Tile.WHEAT_1, 0.08, 'none', 'grass', '#6da832', {
+    solid: false, opaque: false, shape: 'cross', lightAttenuate: 0, dropItem: 258,
+  }),
+  [BlockId.WHEAT_2]: fullCube(BlockId.WHEAT_2, 'Growing Wheat', Tile.WHEAT_2, 0.08, 'none', 'grass', '#a2b835', {
+    solid: false, opaque: false, shape: 'cross', lightAttenuate: 0, dropItem: 258,
+  }),
+  [BlockId.WHEAT_3]: fullCube(BlockId.WHEAT_3, 'Golden Wheat', Tile.WHEAT_3, 0.1, 'none', 'grass', '#e0b938', {
+    solid: false, opaque: false, shape: 'cross', lightAttenuate: 0, dropItem: 257,
+  }),
 };
 
 export function getBlockDef(id: number): BlockDef {

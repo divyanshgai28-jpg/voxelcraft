@@ -1,4 +1,5 @@
 import {
+  ChestState,
   ChunkDeltaEntry,
   DEFAULT_SETTINGS,
   FurnaceState,
@@ -9,16 +10,17 @@ import {
 } from '../types';
 
 const DB_NAME = 'voxelcraft_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORE_WORLDS = 'worlds';
 const STORE_PLAYERS = 'players';
 const STORE_DELTAS = 'deltas';
 const STORE_FURNACES = 'furnaces';
+const STORE_CHESTS = 'chests';
 const STORE_SETTINGS = 'settings';
 
 /**
- * Delta-only IndexedDB persistence:
+ * Delta-only IndexedDB persistence (v2 adds persistent Chest storage):
  * Saves only world seed + sparse [localIdx, blockId] player edits per chunk,
  * keeping storage tiny and saves instantaneous on tablet WebView.
  */
@@ -43,6 +45,10 @@ export class WorldStorage {
         }
         if (!db.objectStoreNames.contains(STORE_FURNACES)) {
           const store = db.createObjectStore(STORE_FURNACES, { keyPath: ['worldId', 'key'] });
+          store.createIndex('worldId', 'worldId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_CHESTS)) {
+          const store = db.createObjectStore(STORE_CHESTS, { keyPath: ['worldId', 'key'] });
           store.createIndex('worldId', 'worldId', { unique: false });
         }
         if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
@@ -100,11 +106,12 @@ export class WorldStorage {
     player: PlayerSaveState,
     deltas: { key: string; edits: [number, number][] }[],
     furnaces: FurnaceState[],
+    chests: ChestState[] = [],
   ): Promise<void> {
     const db = await this.open();
     meta.updatedAt = Date.now();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_WORLDS, STORE_PLAYERS, STORE_DELTAS, STORE_FURNACES], 'readwrite');
+      const tx = db.transaction([STORE_WORLDS, STORE_PLAYERS, STORE_DELTAS, STORE_FURNACES, STORE_CHESTS], 'readwrite');
       tx.objectStore(STORE_WORLDS).put(meta);
       tx.objectStore(STORE_PLAYERS).put({ worldId: meta.id, state: player });
 
@@ -119,6 +126,10 @@ export class WorldStorage {
       for (const f of furnaces) {
         fStore.put({ worldId: meta.id, ...f });
       }
+      const cStore = tx.objectStore(STORE_CHESTS);
+      for (const c of chests) {
+        cStore.put({ worldId: meta.id, ...c });
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -129,6 +140,7 @@ export class WorldStorage {
     player: PlayerSaveState | null;
     deltas: { key: string; edits: [number, number][] }[];
     furnaces: FurnaceState[];
+    chests: ChestState[];
   } | null> {
     const db = await this.open();
     const meta = await new Promise<WorldMetadata | undefined>((resolve) => {
@@ -168,13 +180,25 @@ export class WorldStorage {
       req.onerror = () => resolve([]);
     });
 
-    return { meta, player, deltas, furnaces };
+    const chests = await new Promise<ChestState[]>((resolve) => {
+      if (!db.objectStoreNames.contains(STORE_CHESTS)) { resolve([]); return; }
+      const tx = db.transaction(STORE_CHESTS, 'readonly');
+      const idx = tx.objectStore(STORE_CHESTS).index('worldId');
+      const req = idx.getAll(worldId);
+      req.onsuccess = () => {
+        const rows = (req.result as Array<ChestState & { worldId: string }>) ?? [];
+        resolve(rows.map(({ worldId: _, ...rest }) => rest));
+      };
+      req.onerror = () => resolve([]);
+    });
+
+    return { meta, player, deltas, furnaces, chests };
   }
 
   async deleteWorld(worldId: string): Promise<void> {
     const db = await this.open();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_WORLDS, STORE_PLAYERS, STORE_DELTAS, STORE_FURNACES], 'readwrite');
+      const tx = db.transaction([STORE_WORLDS, STORE_PLAYERS, STORE_DELTAS, STORE_FURNACES, STORE_CHESTS], 'readwrite');
       tx.objectStore(STORE_WORLDS).delete(worldId);
       tx.objectStore(STORE_PLAYERS).delete(worldId);
 
@@ -189,6 +213,7 @@ export class WorldStorage {
       };
       cleanIndex(STORE_DELTAS);
       cleanIndex(STORE_FURNACES);
+      cleanIndex(STORE_CHESTS);
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -204,6 +229,7 @@ export class WorldStorage {
       player: data.player,
       chunks: data.deltas,
       furnaces: data.furnaces,
+      chests: data.chests,
     };
     return JSON.stringify(payload);
   }
@@ -219,7 +245,7 @@ export class WorldStorage {
       name: `${parsed.meta.name} (Imported)`,
       updatedAt: Date.now(),
     };
-    await this.saveWorldState(importedMeta, parsed.player, parsed.chunks ?? [], parsed.furnaces ?? []);
+    await this.saveWorldState(importedMeta, parsed.player, parsed.chunks ?? [], parsed.furnaces ?? [], parsed.chests ?? []);
     return importedMeta;
   }
 }

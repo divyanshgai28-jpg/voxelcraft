@@ -12,6 +12,7 @@ const game = new VoxelCraftGame(canvas, {
   onHudUpdate: (snap) => ui?.updateHud(snap),
   onModeChange: (mode) => ui?.setMode(mode),
   onOpenFurnace: (state) => ui?.openFurnace(state),
+  onOpenChest: (state) => ui?.openChest(state),
   onToast: (msg) => ui?.showToast(msg),
   onWorldListReady: (worlds) => ui?.setWorlds(worlds),
   onSettingsLoaded: (settings) => ui?.setSettings(settings),

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BlockId, isBlockSolid } from '../blocks/blockRegistry';
 import { ItemId } from '../blocks/items';
 
-export type MobKind = 'sheep' | 'pig' | 'chicken' | 'cow' | 'zombie';
+export type MobKind = 'sheep' | 'pig' | 'chicken' | 'cow' | 'zombie' | 'creeper' | 'skeleton';
 
 export interface MobHitResult {
   id: number;
@@ -34,6 +34,7 @@ interface MobEntity {
   legs: THREE.Mesh[];
   head: THREE.Group;
   parts: MobPartRef[];
+  shadow: THREE.Mesh;
   x: number; y: number; z: number;
   renderX: number; renderY: number; renderZ: number;
   vy: number; vx: number; vz: number;
@@ -48,16 +49,18 @@ interface MobEntity {
   hurtTimer: number;
   deadTimer: number;
   attackCooldown: number;
+  fuseTimer: number;
+  hissed: boolean;
   onGround: boolean;
   jumpWait: boolean;
 }
 
 /**
- * Memory-lean living world mobs:
- * - ALL BoxGeometry & MeshLambertMaterial instances are cached & shared globally (ZERO per-mob GPU leaks!)
- * - Passive wildlife: Sheep, Pigs, Chickens, Cows (huntable for Raw Mutton, Porkchop, Chicken, Beef + Wool!)
- * - Hostile night threat: Zombies (chase player at dusk/night in Survival, burn at dawn!)
- * - Smooth parabolic jumping + interpolated renderY so animals never teleport up/down blocks
+ * Memory-lean living world mobs (v5):
+ * - ALL BoxGeometry, CircleGeometry & materials cached & shared globally (ZERO per-mob GPU leaks!)
+ * - Passive wildlife: Sheep, Pigs, Chickens, Cows (Raw Meats, Wool, Leather!)
+ * - Hostile night threats: Zombies (melee), Creepers (sneak, hiss, swell & explode!), Skeletons (shoot arrows!)
+ * - Soft contact blob shadows under every mob + smooth parabolic jumping
  */
 export class MobSystem {
   private mobs: MobEntity[] = [];
@@ -71,8 +74,12 @@ export class MobSystem {
   private matCache = new Map<number, THREE.MeshLambertMaterial>();
   private geoCache = new Map<string, THREE.BoxGeometry>();
   private readonly hurtMat = new THREE.MeshLambertMaterial({ color: 0xff4848 });
+  private readonly flashMat = new THREE.MeshLambertMaterial({ color: 0xfefefe });
+  private readonly shadowGeo = new THREE.CircleGeometry(0.45, 10);
+  private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false });
 
   constructor(private readonly scene: THREE.Scene) {
+    this.shadowGeo.rotateX(-Math.PI / 2);
     this.sunLight = new THREE.DirectionalLight(0xfff4d6, 1.35);
     this.ambLight = new THREE.HemisphereLight(0xaad0f5, 0x4b5f3d, 0.85);
     this.root.add(this.sunLight);
@@ -188,6 +195,57 @@ export class MobSystem {
       return { group, legs, head, parts, halfW: 0.42, height: 1.0, maxHp: 10, speed: 1.3 };
     }
 
+    if (kind === 'creeper') {
+      const torso = this.makePart(0.5, 0.78, 0.28, 0x43a047, parts);
+      torso.position.set(0, 0.9, 0);
+      group.add(torso);
+      const patch = this.makePart(0.52, 0.26, 0.3, 0x66bb6a, parts);
+      patch.position.set(0, 1.05, 0);
+      group.add(patch);
+      head.position.set(0, 1.54, 0);
+      head.add(this.makePart(0.5, 0.5, 0.5, 0x4caf50, parts));
+      const eL = this.makePart(0.11, 0.11, 0.04, 0x111111, parts); eL.position.set(-0.12, 0.08, 0.25);
+      const eR = this.makePart(0.11, 0.11, 0.04, 0x111111, parts); eR.position.set(0.12, 0.08, 0.25);
+      const mC = this.makePart(0.12, 0.14, 0.04, 0x111111, parts); mC.position.set(0, -0.05, 0.25);
+      const mL = this.makePart(0.08, 0.16, 0.04, 0x111111, parts); mL.position.set(-0.1, -0.14, 0.25);
+      const mR = this.makePart(0.08, 0.16, 0.04, 0x111111, parts); mR.position.set(0.1, -0.14, 0.25);
+      head.add(eL, eR, mC, mL, mR);
+      group.add(head);
+      for (const [lx, lz] of [[-0.14, 0.16], [0.14, 0.16], [-0.14, -0.16], [0.14, -0.16]]) {
+        const leg = this.makePart(0.22, 0.5, 0.22, 0x388e3c, parts);
+        leg.position.set(lx, 0.25, lz);
+        group.add(leg); legs.push(leg);
+      }
+      return { group, legs, head, parts, halfW: 0.34, height: 1.82, maxHp: 16, speed: 1.65 };
+    }
+
+    if (kind === 'skeleton') {
+      const torso = this.makePart(0.46, 0.72, 0.22, 0xd8d6cc, parts);
+      torso.position.set(0, 1.08, 0);
+      group.add(torso);
+      head.position.set(0, 1.68, 0);
+      head.add(this.makePart(0.46, 0.46, 0.46, 0xe8e5db, parts));
+      const eL = this.makePart(0.1, 0.08, 0.04, 0x1c1c1c, parts); eL.position.set(-0.11, 0.02, 0.23);
+      const eR = this.makePart(0.1, 0.08, 0.04, 0x1c1c1c, parts); eR.position.set(0.11, 0.02, 0.23);
+      const mouth = this.makePart(0.22, 0.06, 0.04, 0x262626, parts); mouth.position.set(0, -0.11, 0.23);
+      head.add(eL, eR, mouth);
+      group.add(head);
+      for (const ax of [-0.32, 0.32]) {
+        const arm = this.makePart(0.12, 0.12, 0.62, 0xd8d6cc, parts);
+        arm.position.set(ax, 1.28, 0.26);
+        group.add(arm);
+      }
+      const bow = this.makePart(0.06, 0.48, 0.1, 0x8a5a2c, parts);
+      bow.position.set(0.32, 1.26, 0.56);
+      group.add(bow);
+      for (const lx of [-0.12, 0.12]) {
+        const leg = this.makePart(0.12, 0.72, 0.12, 0xcac8be, parts);
+        leg.position.set(lx, 0.36, 0);
+        group.add(leg); legs.push(leg);
+      }
+      return { group, legs, head, parts, halfW: 0.34, height: 1.92, maxHp: 14, speed: 1.7 };
+    }
+
     if (kind === 'zombie') {
       const torso = this.makePart(0.56, 0.72, 0.3, 0x35697a, parts);
       torso.position.set(0, 1.08, 0);
@@ -242,9 +300,9 @@ export class MobSystem {
     return { group, legs, head, parts, halfW: 0.28, height: 0.78, maxHp: 4, speed: 1.5 };
   }
 
-  private setHurtTint(m: MobEntity, hurt: boolean): void {
+  private setHurtTint(m: MobEntity, mode: 'normal' | 'hurt' | 'flash'): void {
     for (const p of m.parts) {
-      p.mesh.material = hurt ? this.hurtMat : p.baseMat;
+      p.mesh.material = mode === 'hurt' ? this.hurtMat : mode === 'flash' ? this.flashMat : p.baseMat;
     }
   }
 
@@ -256,13 +314,17 @@ export class MobSystem {
   private spawnOne(kind: MobKind, wx: number, wy: number, wz: number): void {
     const built = this.buildMesh(kind);
     const yaw = Math.random() * Math.PI * 2;
+    const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+    shadow.position.set(0, 0.03, 0);
+    shadow.scale.setScalar(built.halfW * 2.1);
+    built.group.add(shadow);
     built.group.position.set(wx + 0.5, wy, wz + 0.5);
     built.group.rotation.y = yaw;
     this.root.add(built.group);
     this.mobs.push({
       id: this.nextId++,
       kind,
-      group: built.group, legs: built.legs, head: built.head, parts: built.parts,
+      group: built.group, legs: built.legs, head: built.head, parts: built.parts, shadow,
       x: wx + 0.5, y: wy, z: wz + 0.5,
       renderX: wx + 0.5, renderY: wy, renderZ: wz + 0.5,
       vx: 0, vy: 0, vz: 0,
@@ -275,6 +337,7 @@ export class MobSystem {
       hp: built.maxHp, maxHp: built.maxHp,
       halfW: built.halfW, height: built.height,
       hurtTimer: 0, deadTimer: 0, attackCooldown: 0,
+      fuseTimer: 0, hissed: false,
       onGround: true, jumpWait: false,
     });
   }
@@ -338,34 +401,84 @@ export class MobSystem {
     return best;
   }
 
+  private isHostile(kind: MobKind): boolean {
+    return kind === 'zombie' || kind === 'creeper' || kind === 'skeleton';
+  }
+
+  private dropsFor(m: MobEntity): MobDeathDrop[] {
+    if (m.kind === 'cow') {
+      const list: MobDeathDrop[] = [{ itemId: ItemId.RAW_BEEF, count: 1 + (Math.random() < 0.7 ? 1 : 0), x: m.x, y: m.y + 0.5, z: m.z, kind: m.kind }];
+      if (Math.random() < 0.85) list.push({ itemId: ItemId.LEATHER, count: 1 + (Math.random() < 0.4 ? 1 : 0), x: m.x + 0.15, y: m.y + 0.5, z: m.z, kind: m.kind });
+      return list;
+    }
+    if (m.kind === 'pig') return [{ itemId: ItemId.RAW_PORKCHOP, count: 1 + (Math.random() < 0.65 ? 1 : 0), x: m.x, y: m.y + 0.4, z: m.z, kind: m.kind }];
+    if (m.kind === 'sheep') return [
+      { itemId: ItemId.RAW_MUTTON, count: 1 + (Math.random() < 0.55 ? 1 : 0), x: m.x, y: m.y + 0.4, z: m.z, kind: m.kind },
+      { itemId: BlockId.WOOL_WHITE, count: 1, x: m.x + 0.15, y: m.y + 0.4, z: m.z, kind: m.kind },
+    ];
+    if (m.kind === 'chicken') return [{ itemId: ItemId.RAW_CHICKEN, count: 1, x: m.x, y: m.y + 0.35, z: m.z, kind: m.kind }];
+    if (m.kind === 'zombie') return [{ itemId: ItemId.ROTTEN_FLESH, count: 1 + (Math.random() < 0.5 ? 1 : 0), x: m.x, y: m.y + 0.6, z: m.z, kind: m.kind }];
+    if (m.kind === 'creeper') return [{ itemId: ItemId.GUNPOWDER, count: 1 + (Math.random() < 0.6 ? 1 : 0), x: m.x, y: m.y + 0.6, z: m.z, kind: m.kind }];
+    if (m.kind === 'skeleton') return [
+      { itemId: ItemId.BONE, count: 1 + (Math.random() < 0.6 ? 1 : 0), x: m.x, y: m.y + 0.6, z: m.z, kind: m.kind },
+      { itemId: ItemId.ARROW, count: 1 + (Math.random() < 0.5 ? 2 : 0), x: m.x + 0.15, y: m.y + 0.6, z: m.z, kind: m.kind },
+    ];
+    return [];
+  }
+
   damageMob(id: number, amount: number, fromX: number, fromZ: number): MobDeathDrop[] {
     const m = this.mobs.find((mob) => mob.id === id);
     if (!m || m.deadTimer > 0) return [];
     m.hp -= amount;
     m.hurtTimer = 0.25;
-    this.setHurtTint(m, true);
+    this.setHurtTint(m, 'hurt');
 
     const dx = m.x - fromX, dz = m.z - fromZ;
     const dist = Math.hypot(dx, dz) || 1;
     m.vx += (dx / dist) * 5.2;
     m.vz += (dz / dist) * 5.2;
     if (m.onGround) m.vy = 4.6;
-    if (m.kind !== 'zombie') {
+    if (!this.isHostile(m.kind)) {
       m.walking = true; m.targetYaw = Math.atan2(dx, dz); m.stateTimer = 2.6;
     }
 
     if (m.hp <= 0) {
       m.deadTimer = 0.36;
-      if (m.kind === 'cow') return [{ itemId: ItemId.RAW_BEEF, count: 1 + (Math.random() < 0.7 ? 1 : 0), x: m.x, y: m.y + 0.5, z: m.z, kind: m.kind }];
-      if (m.kind === 'pig') return [{ itemId: ItemId.RAW_PORKCHOP, count: 1 + (Math.random() < 0.65 ? 1 : 0), x: m.x, y: m.y + 0.4, z: m.z, kind: m.kind }];
-      if (m.kind === 'sheep') return [
-        { itemId: ItemId.RAW_MUTTON, count: 1 + (Math.random() < 0.55 ? 1 : 0), x: m.x, y: m.y + 0.4, z: m.z, kind: m.kind },
-        { itemId: BlockId.WOOL_WHITE, count: 1, x: m.x + 0.15, y: m.y + 0.4, z: m.z, kind: m.kind },
-      ];
-      if (m.kind === 'chicken') return [{ itemId: ItemId.RAW_CHICKEN, count: 1, x: m.x, y: m.y + 0.35, z: m.z, kind: m.kind }];
-      if (m.kind === 'zombie') return [{ itemId: ItemId.ROTTEN_FLESH, count: 1 + (Math.random() < 0.5 ? 1 : 0), x: m.x, y: m.y + 0.6, z: m.z, kind: m.kind }];
+      return this.dropsFor(m);
     }
     return [];
+  }
+
+  hitMobAtPoint(x: number, y: number, z: number, dmg: number, fromX: number, fromZ: number): MobDeathDrop[] | null {
+    for (const m of this.mobs) {
+      if (m.deadTimer > 0) continue;
+      if (Math.hypot(x - m.x, z - m.z) <= m.halfW + 0.32 && y >= m.y - 0.1 && y <= m.y + m.height + 0.25) {
+        return this.damageMob(m.id, dmg, fromX, fromZ);
+      }
+    }
+    return null;
+  }
+
+  damageMobsInRadius(cx: number, cy: number, cz: number, radius: number, maxDmg: number): MobDeathDrop[] {
+    const drops: MobDeathDrop[] = [];
+    for (const m of this.mobs) {
+      if (m.deadTimer > 0) continue;
+      const d = Math.hypot(m.x - cx, (m.y + m.height * 0.5) - cy, m.z - cz);
+      if (d < radius) {
+        const dmg = Math.max(2, Math.round(maxDmg * (1 - d / radius)));
+        drops.push(...this.damageMob(m.id, dmg, cx, cz));
+      }
+    }
+    return drops;
+  }
+
+  getMobMarkers(): Array<{ x: number; z: number; hostile: boolean }> {
+    const out: Array<{ x: number; z: number; hostile: boolean }> = [];
+    for (const m of this.mobs) {
+      if (m.deadTimer > 0) continue;
+      out.push({ x: m.x, z: m.z, hostile: this.isHostile(m.kind) });
+    }
+    return out;
   }
 
   update(
@@ -374,6 +487,11 @@ export class MobSystem {
     survivalActive: boolean, playerX: number, playerY: number, playerZ: number,
     getBlock: (x: number, y: number, z: number) => number,
     onPlayerHit: (damage: number, source: string, knockX: number, knockZ: number) => void,
+    extra?: {
+      onCreeperFuse?: (x: number, y: number, z: number) => void;
+      onCreeperExplode?: (x: number, y: number, z: number) => void;
+      onSkeletonShoot?: (x: number, y: number, z: number, vx: number, vy: number, vz: number) => void;
+    },
   ): void {
     this.sunLight.position.copy(sunDir).multiplyScalar(30);
     this.sunLight.color.copy(sunColor);
@@ -384,16 +502,19 @@ export class MobSystem {
     this.spawnTick += dt;
     if (survivalActive && this.spawnTick >= 5.0) {
       this.spawnTick = 0;
-      const zombies = this.mobs.filter((m) => m.kind === 'zombie').length;
-      const animals = this.mobs.length - zombies;
-      if (daylight < 0.4 && zombies < 3) {
+      const hostiles = this.mobs.filter((m) => this.isHostile(m.kind)).length;
+      const animals = this.mobs.length - hostiles;
+      if (daylight < 0.42 && hostiles < 5) {
         const ang = Math.random() * Math.PI * 2;
-        const r = 11 + Math.random() * 8;
+        const r = 11 + Math.random() * 10;
         const wx = Math.floor(playerX + Math.cos(ang) * r);
         const wz = Math.floor(playerZ + Math.sin(ang) * r);
         const gy = this.findSurface(wx, wz, getBlock);
-        if (gy > 0) this.spawnOne('zombie', wx, gy + 1, wz);
-      } else if (daylight > 0.65 && animals < 8) {
+        if (gy > 0) {
+          const pick: MobKind = Math.random() < 0.45 ? 'zombie' : Math.random() < 0.55 ? 'skeleton' : 'creeper';
+          this.spawnOne(pick, wx, gy + 1, wz);
+        }
+      } else if (daylight > 0.65 && animals < 9) {
         const ang = Math.random() * Math.PI * 2;
         const r = 14 + Math.random() * 10;
         const wx = Math.floor(playerX + Math.cos(ang) * r);
@@ -419,10 +540,10 @@ export class MobSystem {
       }
       if (m.hurtTimer > 0) {
         m.hurtTimer -= dt;
-        if (m.hurtTimer <= 0) { m.hurtTimer = 0; this.setHurtTint(m, false); }
+        if (m.hurtTimer <= 0) { m.hurtTimer = 0; this.setHurtTint(m, 'normal'); }
       }
-      if (m.kind === 'zombie' && daylight > 0.72 && Math.random() < dt * 0.4) {
-        m.hp -= 4; m.hurtTimer = 0.2; this.setHurtTint(m, true);
+      if ((m.kind === 'zombie' || m.kind === 'skeleton') && daylight > 0.72 && Math.random() < dt * 0.4) {
+        m.hp -= 4; m.hurtTimer = 0.2; this.setHurtTint(m, 'hurt');
         if (m.hp <= 0) { m.deadTimer = 0.35; continue; }
       }
       m.attackCooldown = Math.max(0, m.attackCooldown - dt);
@@ -435,6 +556,49 @@ export class MobSystem {
           m.attackCooldown = 1.1;
           const inv = distP || 1;
           onPlayerHit(3, 'slain by zombie', (dxP / inv) * 4.5, (dzP / inv) * 4.5);
+        }
+      } else if (m.kind === 'creeper' && survivalActive && distP < 22) {
+        m.targetYaw = Math.atan2(dxP, dzP);
+        if (distP < 3.1 && Math.abs(playerY - m.y) < 2.2) {
+          m.walking = false;
+          if (!m.hissed) {
+            m.hissed = true;
+            extra?.onCreeperFuse?.(m.x, m.y + 1, m.z);
+          }
+          m.fuseTimer += dt;
+          const flash = Math.floor(m.fuseTimer * 9) % 2 === 0;
+          if (m.hurtTimer <= 0) this.setHurtTint(m, flash ? 'flash' : 'normal');
+          const swell = 1 + Math.min(0.32, m.fuseTimer * 0.22);
+          m.group.scale.set(swell, 1 + (swell - 1) * 0.45, swell);
+          if (m.fuseTimer >= 1.5) {
+            const ex = m.x, ey = m.y + 0.8, ez = m.z;
+            this.root.remove(m.group);
+            this.mobs.splice(i, 1);
+            extra?.onCreeperExplode?.(ex, ey, ez);
+            continue;
+          }
+        } else {
+          m.walking = distP > 2.4;
+          if (m.fuseTimer > 0) {
+            m.fuseTimer = Math.max(0, m.fuseTimer - dt * 1.4);
+            m.group.scale.setScalar(1);
+            if (m.hurtTimer <= 0) this.setHurtTint(m, 'normal');
+            if (m.fuseTimer === 0) m.hissed = false;
+          }
+        }
+      } else if (m.kind === 'skeleton' && survivalActive && distP < 26) {
+        m.targetYaw = Math.atan2(dxP, dzP);
+        m.walking = distP > 9.5;
+        if (distP < 16 && distP > 2.0 && Math.abs(playerY - m.y) < 6 && m.attackCooldown <= 0) {
+          m.attackCooldown = 2.4;
+          const speed = 17;
+          const t = distP / speed;
+          const dyAim = (playerY + 1.1) - (m.y + 1.35) + 0.5 * 14.5 * t * t;
+          const inv = Math.max(0.1, distP);
+          extra?.onSkeletonShoot?.(
+            m.x, m.y + 1.38, m.z,
+            (dxP / inv) * speed, dyAim / Math.max(0.15, t), (dzP / inv) * speed,
+          );
         }
       } else {
         m.stateTimer -= dt;
@@ -465,7 +629,7 @@ export class MobSystem {
       while (diff < -Math.PI) diff += Math.PI * 2;
       m.yaw += diff * Math.min(1, dt * 5.0);
 
-      const moveSpeed = m.walking ? (m.hurtTimer > 0 && m.kind !== 'zombie' ? m.speed * 1.65 : m.speed) : 0;
+      const moveSpeed = m.walking ? (m.hurtTimer > 0 && !this.isHostile(m.kind) ? m.speed * 1.65 : m.speed) : 0;
       m.vx += (Math.sin(m.yaw) * moveSpeed - m.vx) * Math.min(1, dt * 8);
       m.vz += (Math.cos(m.yaw) * moveSpeed - m.vz) * Math.min(1, dt * 8);
 
@@ -474,7 +638,7 @@ export class MobSystem {
       const bx = Math.floor(nextX), bz = Math.floor(nextZ);
       const blockAhead = isBlockSolid(getBlock(bx, footY, bz));
       const headroom = !isBlockSolid(getBlock(bx, footY + 1, bz)) && !isBlockSolid(getBlock(bx, footY + 2, bz));
-      const waterAhead = getBlock(bx, footY - 1, bz) === BlockId.WATER || getBlock(bx, footY, bz) === BlockId.WATER;
+      const waterAhead = getBlock(bx, footY - 1, bz) === BlockId.WATER || getBlock(bx, footY, bz) === BlockId.WATER || getBlock(bx, footY, bz) === BlockId.LAVA;
 
       if (!waterAhead) {
         if (!blockAhead) { m.x = nextX; m.z = nextZ; m.jumpWait = false; }
@@ -509,6 +673,8 @@ export class MobSystem {
       m.group.position.set(m.renderX, m.renderY, m.renderZ);
       m.group.rotation.y = m.yaw;
       m.group.rotation.z = 0;
+      // Keep contact shadow anchored lightly above ground below
+      m.shadow.visible = m.onGround;
     }
   }
 
@@ -517,6 +683,9 @@ export class MobSystem {
     for (const g of this.geoCache.values()) g.dispose();
     for (const m of this.matCache.values()) m.dispose();
     this.hurtMat.dispose();
+    this.flashMat.dispose();
+    this.shadowGeo.dispose();
+    this.shadowMat.dispose();
     this.geoCache.clear();
     this.matCache.clear();
   }

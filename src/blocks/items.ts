@@ -19,6 +19,8 @@ export const enum ItemId {
   ROTTEN_FLESH = 215,
   RAW_BEEF = 216,
   COOKED_STEAK = 217,
+  LEATHER = 218,
+  BONE = 219,
 
   WOOD_PICKAXE = 220,
   WOOD_AXE = 221,
@@ -39,19 +41,48 @@ export const enum ItemId {
   DIAMOND_AXE = 251,
   DIAMOND_SHOVEL = 252,
   DIAMOND_SWORD = 253,
+
+  STRING = 254,
+  GUNPOWDER = 255,
+  ARROW = 256,
+  WHEAT = 257,
+  SEEDS = 258,
+  FLINT = 259,
+  FLINT_AND_STEEL = 260,
+  BOW = 261,
+  WOOD_HOE = 262,
+  IRON_HOE = 263,
+  BUCKET_EMPTY = 264,
+  BUCKET_WATER = 265,
+  BUCKET_LAVA = 266,
+  BONE_MEAL = 267,
+
+  IRON_HELMET = 270,
+  IRON_CHESTPLATE = 271,
+  IRON_LEGGINGS = 272,
+  IRON_BOOTS = 273,
+
+  DIAMOND_HELMET = 280,
+  DIAMOND_CHESTPLATE = 281,
+  DIAMOND_LEGGINGS = 282,
+  DIAMOND_BOOTS = 283,
 }
+
+export type ArmorSlot = 'helmet' | 'chestplate' | 'leggings' | 'boots';
 
 export interface ItemDef {
   id: number;
   name: string;
   isBlock: boolean;
   maxStack: number;
-  toolCategory?: ToolCategory | 'sword';
+  toolCategory?: ToolCategory | 'sword' | 'bow';
   toolTier?: number; // 1=wood, 2=stone, 3=iron, 4=diamond
   toolSpeed?: number;
   maxDurability?: number;
   foodRestore?: number; // hunger points
   fuelTicks?: number; // 20 ticks/sec; 200 ticks = 1 item smelted
+  armorSlot?: ArmorSlot;
+  armorPoints?: number;
 }
 
 const NON_BLOCK_ITEMS: Record<number, ItemDef> = {
@@ -73,6 +104,22 @@ const NON_BLOCK_ITEMS: Record<number, ItemDef> = {
   [ItemId.ROTTEN_FLESH]: { id: ItemId.ROTTEN_FLESH, name: 'Rotten Flesh', isBlock: false, maxStack: 64, foodRestore: 2 },
   [ItemId.RAW_BEEF]: { id: ItemId.RAW_BEEF, name: 'Raw Beef', isBlock: false, maxStack: 64, foodRestore: 3 },
   [ItemId.COOKED_STEAK]: { id: ItemId.COOKED_STEAK, name: 'Cooked Steak', isBlock: false, maxStack: 64, foodRestore: 9 },
+  [ItemId.LEATHER]: { id: ItemId.LEATHER, name: 'Leather', isBlock: false, maxStack: 64 },
+  [ItemId.BONE]: { id: ItemId.BONE, name: 'Bone', isBlock: false, maxStack: 64 },
+  [ItemId.STRING]: { id: ItemId.STRING, name: 'String', isBlock: false, maxStack: 64 },
+  [ItemId.GUNPOWDER]: { id: ItemId.GUNPOWDER, name: 'Gunpowder', isBlock: false, maxStack: 64 },
+  [ItemId.ARROW]: { id: ItemId.ARROW, name: 'Arrow', isBlock: false, maxStack: 64 },
+  [ItemId.WHEAT]: { id: ItemId.WHEAT, name: 'Wheat', isBlock: false, maxStack: 64 },
+  [ItemId.SEEDS]: { id: ItemId.SEEDS, name: 'Wheat Seeds', isBlock: false, maxStack: 64 },
+  [ItemId.FLINT]: { id: ItemId.FLINT, name: 'Flint', isBlock: false, maxStack: 64 },
+  [ItemId.BONE_MEAL]: { id: ItemId.BONE_MEAL, name: 'Bone Meal', isBlock: false, maxStack: 64 },
+  [ItemId.FLINT_AND_STEEL]: { id: ItemId.FLINT_AND_STEEL, name: 'Flint & Steel', isBlock: false, maxStack: 1, maxDurability: 64 },
+  [ItemId.BOW]: { id: ItemId.BOW, name: 'Bow', isBlock: false, maxStack: 1, toolCategory: 'bow', maxDurability: 256 },
+  [ItemId.WOOD_HOE]: { id: ItemId.WOOD_HOE, name: 'Wooden Hoe', isBlock: false, maxStack: 1, toolCategory: 'hoe', toolTier: 1, toolSpeed: 2.0, maxDurability: 59, fuelTicks: 200 },
+  [ItemId.IRON_HOE]: { id: ItemId.IRON_HOE, name: 'Iron Hoe', isBlock: false, maxStack: 1, toolCategory: 'hoe', toolTier: 3, toolSpeed: 4.0, maxDurability: 250 },
+  [ItemId.BUCKET_EMPTY]: { id: ItemId.BUCKET_EMPTY, name: 'Bucket', isBlock: false, maxStack: 1 },
+  [ItemId.BUCKET_WATER]: { id: ItemId.BUCKET_WATER, name: 'Water Bucket', isBlock: false, maxStack: 1 },
+  [ItemId.BUCKET_LAVA]: { id: ItemId.BUCKET_LAVA, name: 'Lava Bucket', isBlock: false, maxStack: 1, fuelTicks: 20000 },
 
   [ItemId.WOOD_PICKAXE]: { id: ItemId.WOOD_PICKAXE, name: 'Wooden Pickaxe', isBlock: false, maxStack: 1, toolCategory: 'pickaxe', toolTier: 1, toolSpeed: 2.2, maxDurability: 59, fuelTicks: 200 },
   [ItemId.WOOD_AXE]: { id: ItemId.WOOD_AXE, name: 'Wooden Axe', isBlock: false, maxStack: 1, toolCategory: 'axe', toolTier: 1, toolSpeed: 2.2, maxDurability: 59, fuelTicks: 200 },
@@ -93,6 +140,16 @@ const NON_BLOCK_ITEMS: Record<number, ItemDef> = {
   [ItemId.DIAMOND_AXE]: { id: ItemId.DIAMOND_AXE, name: 'Diamond Axe', isBlock: false, maxStack: 1, toolCategory: 'axe', toolTier: 4, toolSpeed: 8.5, maxDurability: 1561 },
   [ItemId.DIAMOND_SHOVEL]: { id: ItemId.DIAMOND_SHOVEL, name: 'Diamond Shovel', isBlock: false, maxStack: 1, toolCategory: 'shovel', toolTier: 4, toolSpeed: 8.5, maxDurability: 1561 },
   [ItemId.DIAMOND_SWORD]: { id: ItemId.DIAMOND_SWORD, name: 'Diamond Sword', isBlock: false, maxStack: 1, toolCategory: 'sword', toolTier: 4, toolSpeed: 1.5, maxDurability: 1561 },
+
+  [ItemId.IRON_HELMET]: { id: ItemId.IRON_HELMET, name: 'Iron Helmet', isBlock: false, maxStack: 1, maxDurability: 165, armorSlot: 'helmet', armorPoints: 2 },
+  [ItemId.IRON_CHESTPLATE]: { id: ItemId.IRON_CHESTPLATE, name: 'Iron Chestplate', isBlock: false, maxStack: 1, maxDurability: 240, armorSlot: 'chestplate', armorPoints: 6 },
+  [ItemId.IRON_LEGGINGS]: { id: ItemId.IRON_LEGGINGS, name: 'Iron Leggings', isBlock: false, maxStack: 1, maxDurability: 225, armorSlot: 'leggings', armorPoints: 5 },
+  [ItemId.IRON_BOOTS]: { id: ItemId.IRON_BOOTS, name: 'Iron Boots', isBlock: false, maxStack: 1, maxDurability: 195, armorSlot: 'boots', armorPoints: 2 },
+
+  [ItemId.DIAMOND_HELMET]: { id: ItemId.DIAMOND_HELMET, name: 'Diamond Helmet', isBlock: false, maxStack: 1, maxDurability: 363, armorSlot: 'helmet', armorPoints: 3 },
+  [ItemId.DIAMOND_CHESTPLATE]: { id: ItemId.DIAMOND_CHESTPLATE, name: 'Diamond Chestplate', isBlock: false, maxStack: 1, maxDurability: 528, armorSlot: 'chestplate', armorPoints: 8 },
+  [ItemId.DIAMOND_LEGGINGS]: { id: ItemId.DIAMOND_LEGGINGS, name: 'Diamond Leggings', isBlock: false, maxStack: 1, maxDurability: 495, armorSlot: 'leggings', armorPoints: 6 },
+  [ItemId.DIAMOND_BOOTS]: { id: ItemId.DIAMOND_BOOTS, name: 'Diamond Boots', isBlock: false, maxStack: 1, maxDurability: 429, armorSlot: 'boots', armorPoints: 3 },
 };
 
 const BLOCK_FUEL: Partial<Record<number, number>> = {
@@ -101,6 +158,9 @@ const BLOCK_FUEL: Partial<Record<number, number>> = {
   [BlockId.SPRUCE_LOG]: 300,
   [BlockId.CRAFTING_TABLE]: 300,
   [BlockId.BOOKSHELF]: 300,
+  [BlockId.CHEST]: 300,
+  [BlockId.OAK_FENCE]: 300,
+  [BlockId.OAK_SLAB]: 150,
   [BlockId.SAPLING]: 100,
 };
 
@@ -123,16 +183,21 @@ export const CREATIVE_CATALOG: number[] = [
   BlockId.GRASS, BlockId.DIRT, BlockId.STONE, BlockId.COBBLESTONE, BlockId.STONE_BRICKS, BlockId.MOSSY_COBBLE,
   BlockId.SAND, BlockId.SANDSTONE, BlockId.GRAVEL, BlockId.CLAY, BlockId.SNOW, BlockId.SNOW_GRASS,
   BlockId.OAK_LOG, BlockId.OAK_PLANKS, BlockId.SPRUCE_LOG, BlockId.OAK_LEAVES, BlockId.SPRUCE_LEAVES,
+  BlockId.OAK_FENCE, BlockId.OAK_SLAB, BlockId.COBBLE_SLAB, BlockId.OAK_DOOR_CLOSED, BlockId.LADDER,
   BlockId.GLASS, BlockId.ICE, BlockId.BRICKS, BlockId.BOOKSHELF, BlockId.TORCH, BlockId.GLOWSTONE,
-  BlockId.CRAFTING_TABLE, BlockId.FURNACE, BlockId.BED, BlockId.TNT, BlockId.OBSIDIAN, BlockId.BEDROCK,
+  BlockId.CRAFTING_TABLE, BlockId.FURNACE, BlockId.CHEST, BlockId.BED, BlockId.TNT, BlockId.OBSIDIAN, BlockId.BEDROCK,
   BlockId.COAL_ORE, BlockId.IRON_ORE, BlockId.GOLD_ORE, BlockId.REDSTONE_ORE, BlockId.DIAMOND_ORE,
   BlockId.IRON_BLOCK, BlockId.GOLD_BLOCK, BlockId.DIAMOND_BLOCK,
   BlockId.WOOL_WHITE, BlockId.WOOL_RED, BlockId.WOOL_BLUE, BlockId.WOOL_GREEN, BlockId.WOOL_YELLOW,
   BlockId.CACTUS, BlockId.TALL_GRASS, BlockId.FLOWER_RED, BlockId.FLOWER_YELLOW, BlockId.SAPLING,
   ItemId.STICK, ItemId.COAL, ItemId.IRON_INGOT, ItemId.GOLD_INGOT, ItemId.DIAMOND, ItemId.REDSTONE_DUST,
-  ItemId.APPLE, ItemId.BREAD,
+  ItemId.LEATHER, ItemId.BONE, ItemId.BONE_MEAL, ItemId.STRING, ItemId.GUNPOWDER, ItemId.FLINT,
+  ItemId.WHEAT, ItemId.SEEDS, ItemId.APPLE, ItemId.BREAD,
   ItemId.COOKED_PORKCHOP, ItemId.COOKED_MUTTON, ItemId.COOKED_CHICKEN, ItemId.COOKED_STEAK,
   ItemId.RAW_PORKCHOP, ItemId.RAW_MUTTON, ItemId.RAW_CHICKEN, ItemId.RAW_BEEF,
+  ItemId.FLINT_AND_STEEL, ItemId.BOW, ItemId.ARROW, ItemId.BUCKET_EMPTY, ItemId.BUCKET_WATER, ItemId.BUCKET_LAVA,
   ItemId.DIAMOND_PICKAXE, ItemId.DIAMOND_AXE, ItemId.DIAMOND_SHOVEL, ItemId.DIAMOND_SWORD,
-  ItemId.IRON_PICKAXE, ItemId.STONE_PICKAXE, ItemId.WOOD_PICKAXE,
+  ItemId.IRON_PICKAXE, ItemId.IRON_AXE, ItemId.IRON_HOE, ItemId.WOOD_HOE, ItemId.STONE_PICKAXE, ItemId.WOOD_PICKAXE,
+  ItemId.IRON_HELMET, ItemId.IRON_CHESTPLATE, ItemId.IRON_LEGGINGS, ItemId.IRON_BOOTS,
+  ItemId.DIAMOND_HELMET, ItemId.DIAMOND_CHESTPLATE, ItemId.DIAMOND_LEGGINGS, ItemId.DIAMOND_BOOTS,
 ];

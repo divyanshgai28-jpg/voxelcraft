@@ -1,8 +1,9 @@
 import { CREATIVE_CATALOG, getItemDef } from '../blocks/items';
 import { HudSnapshot, VoxelCraftGame } from '../game/game';
 import { addItemToInventory, canCraftRecipe, craftRecipeOnce } from '../game/inventory';
+import { ACHIEVEMENTS } from '../game/achievements';
 import { RECIPES, SMELTING_RECIPES, getRecipeIngredients, matchCraftingGrid } from '../game/recipes';
-import { FurnaceState, GameMode, GameSettings, InventorySlot, UIMode, WorldMetadata } from '../types';
+import { ChestState, FurnaceState, GameMode, GameSettings, InventorySlot, UIMode, WorldMetadata } from '../types';
 
 const GRASS_EMBLEM_SVG = `
 <svg class="vc-emblem" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
@@ -44,11 +45,21 @@ const bubbleSvg = (full: boolean): string =>
     ${full ? '<rect x="3" y="2.5" width="1.4" height="1.4" fill="#fff"/>' : ''}
   </svg>`;
 
+const armorSvg = (state: 'full' | 'half' | 'empty'): string => {
+  const fillL = state === 'full' || state === 'half' ? '#d4dbe4' : '#2d3138';
+  const fillR = state === 'full' ? '#b8c4d4' : '#2d3138';
+  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+    <path d="M1 1h7v4L4.5 8 1 5V1z" fill="#111"/>
+    <path d="M2 2h2.5v4.6L2 4.5V2z" fill="${fillL}"/>
+    <path d="M4.5 2H7v2.5L4.5 6.6V2z" fill="${fillR}"/>
+  </svg>`;
+};
+
 const SPLASHES = [
-  'Now with Shaders!',
-  'Watch out for Zombies!',
-  'Hunt, Cook, Survive!',
-  '100% Offline Sandbox!',
+  'Watch out for Creepers!',
+  'Now with Bows & TNT!',
+  'Hunt, Farm, Craft, Conquer!',
+  '100% Offline Complete Edition!',
 ];
 
 export class UIManager {
@@ -56,6 +67,7 @@ export class UIManager {
   private settings: GameSettings;
   private mode: UIMode = 'title';
   private activeFurnace: FurnaceState | null = null;
+  private activeChest: ChestState | null = null;
   private selectedInvSlot: number | null = null;
   private craftGrid: (InventorySlot | null)[] = new Array(9).fill(null);
   private splashText = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
@@ -66,8 +78,12 @@ export class UIManager {
   private hurtEl: HTMLElement | null = null;
   private underwaterEl: HTMLElement | null = null;
   private heartsEl: HTMLElement | null = null;
+  private armorEl: HTMLElement | null = null;
   private hungerEl: HTMLElement | null = null;
   private airEl: HTMLElement | null = null;
+  private xpFillEl: HTMLElement | null = null;
+  private xpLevelEl: HTMLElement | null = null;
+  private goalsBtnEl: HTMLElement | null = null;
   private creativeChipEl: HTMLElement | null = null;
   private vitalsWrap: HTMLElement | null = null;
   private itemLabelEl: HTMLElement | null = null;
@@ -84,6 +100,7 @@ export class UIManager {
   private timePillEls: Record<string, HTMLButtonElement> = {};
   private lastHotbarKey = '';
   private lastHealth = -1;
+  private lastArmor = -1;
   private lastHunger = -1;
   private lastAir = -1;
   private lastSwitchSeq = -1;
@@ -115,7 +132,6 @@ export class UIManager {
   }
 
   setMode(mode: UIMode): void {
-    // Return any leftover crafting grid items safely to inventory when closing crafting/inventory
     if ((this.mode === 'inventory' || this.mode === 'crafting_table') && mode !== 'inventory' && mode !== 'crafting_table') {
       const inv = this.game.getInventory();
       for (let i = 0; i < this.craftGrid.length; i++) {
@@ -129,11 +145,17 @@ export class UIManager {
     this.mode = mode;
     this.selectedInvSlot = null;
     if (mode !== 'furnace') this.activeFurnace = null;
+    if (mode !== 'chest') this.activeChest = null;
     this.render();
   }
 
   openFurnace(state: FurnaceState): void {
     this.activeFurnace = state;
+    this.render();
+  }
+
+  openChest(state: ChestState): void {
+    this.activeChest = state;
     this.render();
   }
 
@@ -148,7 +170,7 @@ export class UIManager {
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
       if (this.toastEl) this.toastEl.style.display = 'none';
-    }, 2200);
+    }, 2600);
   }
 
   updateHud(snap: HudSnapshot): void {
@@ -177,8 +199,10 @@ export class UIManager {
       this.rainPillEl.classList.toggle('rain-active', snap.raining);
       this.rainPillEl.textContent = snap.raining ? 'Rain: ON' : 'Clear';
     }
+    if (this.goalsBtnEl) {
+      this.goalsBtnEl.textContent = `🏆 ${snap.goalsUnlocked}/${snap.goalsTotal}`;
+    }
 
-    // Active time-of-day pill highlight
     const t = snap.dayTime;
     const activePreset = t < 0.12 ? 'dawn' : t < 0.42 ? 'day' : t < 0.62 ? 'golden' : 'night';
     for (const [key, btn] of Object.entries(this.timePillEls)) {
@@ -191,15 +215,31 @@ export class UIManager {
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
       const memStr = snap.heapMB !== null ? ` | Heap: ${snap.heapMB.toFixed(0)}MB` : '';
       this.f3El.innerHTML =
-        `<b>VoxelCraft v4.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `<b>VoxelCraft v5.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
         `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)} (${snap.compass})<br>` +
         `Biome: ${snap.biome} | Time: ${clock}${snap.raining ? ' | Rain' : ''}<br>` +
-        `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight}${snap.flying ? ' | FLY' : ''}${snap.sneaking ? ' | SNEAK' : ''}<br>` +
+        `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight} | Armor: ${snap.armor} | Lv.${snap.xpLevel}<br>` +
         `GPU Geo: ${snap.gpuGeometries} / Tex: ${snap.gpuTextures}${memStr}`;
     }
 
     if (this.vitalsWrap) this.vitalsWrap.style.display = snap.mode === 'survival' ? 'flex' : 'none';
     if (this.creativeChipEl) this.creativeChipEl.style.display = snap.mode === 'creative' ? 'inline-block' : 'none';
+
+    if (this.armorEl) {
+      this.armorEl.style.display = snap.mode === 'survival' && snap.armor > 0 ? 'flex' : 'none';
+      if (snap.armor !== this.lastArmor) {
+        this.lastArmor = snap.armor;
+        let html = '';
+        for (let i = 0; i < 10; i++) {
+          const st = snap.armor >= (i + 1) * 2 ? 'full' : snap.armor === i * 2 + 1 ? 'half' : 'empty';
+          html += armorSvg(st);
+        }
+        this.armorEl.innerHTML = html;
+      }
+    }
+
+    if (this.xpFillEl) this.xpFillEl.style.width = `${Math.round(Math.min(1, snap.xpProgress) * 100)}%`;
+    if (this.xpLevelEl) this.xpLevelEl.textContent = snap.xpLevel > 0 ? String(snap.xpLevel) : '';
 
     if (snap.mode !== this.lastMode || snap.health !== this.lastHealth) {
       this.lastHealth = snap.health;
@@ -296,6 +336,7 @@ export class UIManager {
     this.timePillEls = {};
     this.lastHotbarKey = '';
     this.lastHealth = -1;
+    this.lastArmor = -1;
     this.lastHunger = -1;
     this.lastAir = -1;
     this.lastSwitchSeq = -1;
@@ -308,8 +349,10 @@ export class UIManager {
       case 'inventory': this.renderInventory(false); break;
       case 'crafting_table': this.renderInventory(true); break;
       case 'furnace': this.renderFurnace(); break;
+      case 'chest': this.renderChest(); break;
       case 'creative': this.renderCreative(); break;
       case 'settings': this.renderSettings(); break;
+      case 'goals': this.renderGoals(); break;
       case 'dead': this.renderDead(); break;
     }
   }
@@ -339,8 +382,8 @@ export class UIManager {
       </div>
 
       <div class="vc-menu-footer">
-        <span><b>Move</b> WASD / Joystick • <b>Hunt/Mine</b> Click / Hold • <b>Place/Eat/Craft</b> Right-Click / Tap • <b>Bag</b> E</span>
-        <span>VoxelCraft v4.0 · Memory-Lean & Shaders</span>
+        <span><b>Move</b> WASD / Joystick • <b>Fight/Mine</b> Click / Hold • <b>Use/Bow/Door/Chest</b> Right-Click / Tap • <b>Bag</b> E</span>
+        <span>VoxelCraft v5.0 · Complete Edition</span>
       </div>
     `;
 
@@ -514,14 +557,26 @@ export class UIManager {
     const topRight = document.createElement('div');
     topRight.className = 'hud-top-right';
     topRight.innerHTML = `
+      <button id="btn-hud-goals" class="vc-btn small" title="Goals / Advancements">🏆 0/${ACHIEVEMENTS.length}</button>
       <button id="btn-hud-bag" class="vc-btn primary small">Bag (E)</button>
       <button id="btn-hud-f3" class="vc-btn small">F3</button>
       <button id="btn-hud-pause" class="vc-btn small">❚❚</button>
     `;
+    this.goalsBtnEl = topRight.querySelector('#btn-hud-goals');
+    topRight.querySelector('#btn-hud-goals')?.addEventListener('click', () => this.game.toggleGoals());
     topRight.querySelector('#btn-hud-bag')?.addEventListener('click', () => this.game.toggleInventory());
     topRight.querySelector('#btn-hud-f3')?.addEventListener('click', () => this.game.toggleF3());
     topRight.querySelector('#btn-hud-pause')?.addEventListener('click', () => this.game.handleBackAction());
     this.root.appendChild(topRight);
+
+    if (this.settings.showMinimap) {
+      const mmWrap = document.createElement('div');
+      mmWrap.className = 'hud-minimap-wrap';
+      const mmCanvas = document.createElement('canvas');
+      mmCanvas.id = 'vc-minimap';
+      mmWrap.appendChild(mmCanvas);
+      this.root.appendChild(mmWrap);
+    }
 
     const bc = document.createElement('div');
     bc.className = 'hud-bottom-center';
@@ -544,6 +599,12 @@ export class UIManager {
     this.airEl = airRow;
     bc.appendChild(airRow);
 
+    const armorRow = document.createElement('div');
+    armorRow.className = 'hud-armor-row';
+    armorRow.style.display = 'none';
+    this.armorEl = armorRow;
+    bc.appendChild(armorRow);
+
     const vitals = document.createElement('div');
     vitals.className = 'hud-vitals';
     this.heartsEl = document.createElement('div');
@@ -554,6 +615,18 @@ export class UIManager {
     vitals.appendChild(this.hungerEl);
     this.vitalsWrap = vitals;
     bc.appendChild(vitals);
+
+    const xpWrap = document.createElement('div');
+    xpWrap.className = 'hud-xp-wrap';
+    const xpFill = document.createElement('div');
+    xpFill.className = 'hud-xp-fill';
+    const xpLvl = document.createElement('div');
+    xpLvl.className = 'hud-xp-level';
+    this.xpFillEl = xpFill;
+    this.xpLevelEl = xpLvl;
+    xpWrap.appendChild(xpFill);
+    xpWrap.appendChild(xpLvl);
+    bc.appendChild(xpWrap);
 
     const hb = document.createElement('div');
     hb.className = 'hud-hotbar';
@@ -710,6 +783,8 @@ export class UIManager {
             <div id="recipe-book" class="recipe-book"></div>
           </div>
           <div>
+            <div class="muted-label">ARMOR (${this.game.getArmorPoints()}/20 · tap armor in bag to equip)</div>
+            <div id="armor-rack" class="armor-rack"></div>
             <div class="muted-label">${isTable ? '3×3 CRAFTING GRID' : '2×2 CRAFTING'} (tap bag slot, then grid slot)</div>
             <div class="craft-station">
               <div id="craft-grid-el" class="craft-grid grid-${gridSize}"></div>
@@ -813,7 +888,15 @@ export class UIManager {
         el.addEventListener('click', () => {
           this.game.audio.playClick();
           if (this.selectedInvSlot === null) {
-            if (inv[i]) { this.selectedInvSlot = i; this.renderInventory(isTable); }
+            if (inv[i]) {
+              if (getItemDef(inv[i]!.id).armorSlot) {
+                this.game.equipArmorFromSlot(i);
+                this.renderInventory(isTable);
+                return;
+              }
+              this.selectedInvSlot = i;
+              this.renderInventory(isTable);
+            }
           } else if (this.selectedInvSlot === i) {
             this.selectedInvSlot = null; this.renderInventory(isTable);
           } else {
@@ -833,8 +916,131 @@ export class UIManager {
         container.appendChild(el);
       }
     };
+
+    const armorRack = screen.querySelector('#armor-rack')!;
+    const armorArr = this.game.getArmor();
+    const armorLabels = ['Helm', 'Chest', 'Legs', 'Boots'];
+    for (let a = 0; a < 4; a++) {
+      const wrap = document.createElement('div');
+      wrap.className = 'armor-slot-wrap';
+      const btn = document.createElement('button');
+      btn.className = 'inv-slot';
+      this.renderSlotContents(btn, armorArr[a]);
+      btn.addEventListener('click', () => {
+        if (this.game.unequipArmor(a)) this.renderInventory(isTable);
+      });
+      const lbl = document.createElement('span');
+      lbl.textContent = armorLabels[a];
+      wrap.append(btn, lbl);
+      armorRack.appendChild(wrap);
+    }
+
     bindSlotGrid(screen.querySelector('#bag-grid')!, 9, 27);
     bindSlotGrid(screen.querySelector('#inv-hotbar-grid')!, 0, 9);
+    this.root.appendChild(screen);
+  }
+
+  private renderChest(): void {
+    const chest = this.activeChest ?? this.game.getActiveChest();
+    const inv = this.game.getInventory();
+    if (!chest) { this.game.setUiMode('playing'); return; }
+    const screen = document.createElement('div');
+    screen.className = 'vc-screen';
+    screen.innerHTML = `
+      <div class="vc-panel" style="max-width:600px;">
+        <div class="vc-panel-header">
+          <h2 class="vc-panel-title">Storage Chest</h2>
+          <button id="btn-close-chest" class="vc-btn small">Close</button>
+        </div>
+        <div class="muted-label">CHEST (tap an item to move to your bag)</div>
+        <div id="chest-grid" class="inv-grid" style="margin-bottom:12px;"></div>
+        <div class="muted-label">YOUR INVENTORY (tap an item to store)</div>
+        <div id="chest-inv-grid" class="inv-grid"></div>
+      </div>
+    `;
+    screen.querySelector('#btn-close-chest')?.addEventListener('click', () => this.game.handleBackAction());
+    const cGrid = screen.querySelector('#chest-grid')!;
+    for (let i = 0; i < 27; i++) {
+      const btn = document.createElement('button');
+      btn.className = 'inv-slot';
+      this.renderSlotContents(btn, chest.slots[i]);
+      btn.addEventListener('click', () => {
+        const s = chest.slots[i];
+        if (!s) return;
+        const left = addItemToInventory(inv, s.id, s.count);
+        if (left === s.count) { this.showToast('Inventory full'); return; }
+        if (left > 0) s.count = left; else chest.slots[i] = null;
+        this.game.audio.playClick();
+        this.renderChest();
+      });
+      cGrid.appendChild(btn);
+    }
+    const iGrid = screen.querySelector('#chest-inv-grid')!;
+    for (let i = 0; i < 36; i++) {
+      const btn = document.createElement('button');
+      btn.className = 'inv-slot';
+      this.renderSlotContents(btn, inv[i]);
+      btn.addEventListener('click', () => {
+        const s = inv[i];
+        if (!s) return;
+        const def = getItemDef(s.id);
+        let rem = s.count;
+        if (def.maxStack > 1) {
+          for (let c = 0; c < 27 && rem > 0; c++) {
+            const cs = chest.slots[c];
+            if (cs && cs.id === s.id && cs.count < def.maxStack) {
+              const take = Math.min(rem, def.maxStack - cs.count);
+              cs.count += take; rem -= take;
+            }
+          }
+        }
+        for (let c = 0; c < 27 && rem > 0; c++) {
+          if (!chest.slots[c]) {
+            const take = Math.min(rem, def.maxStack);
+            chest.slots[c] = { id: s.id, count: take, durability: s.durability };
+            rem -= take;
+          }
+        }
+        if (rem === s.count) { this.showToast('Chest full'); return; }
+        if (rem > 0) s.count = rem; else inv[i] = null;
+        this.game.audio.playClick();
+        this.renderChest();
+      });
+      iGrid.appendChild(btn);
+    }
+    this.root.appendChild(screen);
+  }
+
+  private renderGoals(): void {
+    const unlocked = this.game.getUnlockedGoals();
+    const xp = this.game.getXpState();
+    const screen = document.createElement('div');
+    screen.className = 'vc-screen';
+    screen.innerHTML = `
+      <div class="vc-panel" style="max-width:740px;">
+        <div class="vc-panel-header">
+          <h2 class="vc-panel-title">🏆 Advancements (${unlocked.size}/${ACHIEVEMENTS.length}) · Lv.${xp.level}</h2>
+          <button id="btn-close-goals" class="vc-btn primary small">Back</button>
+        </div>
+        <div id="goals-grid" class="goals-list"></div>
+      </div>
+    `;
+    screen.querySelector('#btn-close-goals')?.addEventListener('click', () => this.game.handleBackAction());
+    const grid = screen.querySelector('#goals-grid')!;
+    for (const a of ACHIEVEMENTS) {
+      const done = unlocked.has(a.id);
+      const card = document.createElement('div');
+      card.className = `goal-card ${done ? 'done' : ''}`;
+      card.innerHTML = `
+        <div class="goal-icon">${a.icon}</div>
+        <div>
+          <div class="goal-title">${done ? '✓ ' : ''}${a.title}</div>
+          <div class="goal-desc">${a.description}</div>
+          <div class="goal-xp">+${a.xpReward} XP</div>
+        </div>
+      `;
+      grid.appendChild(card);
+    }
     this.root.appendChild(screen);
   }
 
@@ -978,8 +1184,15 @@ export class UIManager {
               <option value="2" ${s.pixelRatioCap === 2 ? 'selected' : ''}>2.0× (Sharpest)</option>
             </select>
           </label>
+          <label class="setting-item">
+            <span>Field of View: <b id="lbl-fov">${s.fov ?? 75}</b>°</span>
+            <input id="set-fov" type="range" min="60" max="100" step="1" value="${s.fov ?? 75}" />
+          </label>
           <label class="setting-item vc-row"><input id="set-shaders" type="checkbox" ${s.shadersEnabled ? 'checked' : ''} /> Vibrant Shaders (sun/water/wind)</label>
           <label class="setting-item vc-row"><input id="set-fancy" type="checkbox" ${s.fancyLeaves ? 'checked' : ''} /> Fancy Leaves (cutout)</label>
+          <label class="setting-item vc-row"><input id="set-clouds" type="checkbox" ${s.showClouds !== false ? 'checked' : ''} /> Show 3D Clouds</label>
+          <label class="setting-item vc-row"><input id="set-minimap" type="checkbox" ${s.showMinimap !== false ? 'checked' : ''} /> Show Minimap Radar</label>
+          <label class="setting-item vc-row"><input id="set-bobbing" type="checkbox" ${s.viewBobbing !== false ? 'checked' : ''} /> View Bobbing</label>
           <label class="setting-item vc-row"><input id="set-autojump" type="checkbox" ${s.autoJump ? 'checked' : ''} /> Auto-Jump Ledges</label>
           <label class="setting-item vc-row"><input id="set-touch" type="checkbox" ${s.showTouchControls ? 'checked' : ''} /> Show Touch Controls</label>
           <label class="setting-item vc-row"><input id="set-invert" type="checkbox" ${s.invertY ? 'checked' : ''} /> Invert Look Y</label>
@@ -996,6 +1209,7 @@ export class UIManager {
     bindRange('set-rd', 'lbl-rd', (v) => { s.renderDistance = v; return String(v); });
     bindRange('set-sens', 'lbl-sens', (v) => { s.sensitivity = v; return v.toFixed(1); });
     bindRange('set-vol', 'lbl-vol', (v) => { s.volume = v; return String(Math.round(v * 100)); });
+    bindRange('set-fov', 'lbl-fov', (v) => { s.fov = v; return String(v); });
     (screen.querySelector('#set-dpr') as HTMLSelectElement).addEventListener('change', (e) => {
       s.pixelRatioCap = Number((e.target as HTMLSelectElement).value); commit();
     });
@@ -1006,6 +1220,9 @@ export class UIManager {
     };
     bindCheck('set-shaders', (v) => { s.shadersEnabled = v; });
     bindCheck('set-fancy', (v) => { s.fancyLeaves = v; });
+    bindCheck('set-clouds', (v) => { s.showClouds = v; });
+    bindCheck('set-minimap', (v) => { s.showMinimap = v; });
+    bindCheck('set-bobbing', (v) => { s.viewBobbing = v; });
     bindCheck('set-autojump', (v) => { s.autoJump = v; });
     bindCheck('set-touch', (v) => { s.showTouchControls = v; });
     bindCheck('set-invert', (v) => { s.invertY = v; });
