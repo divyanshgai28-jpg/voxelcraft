@@ -59,7 +59,7 @@ export const SELECTION_BOX_SCALE = 1.003;
 export const TILE_SIZE = 16;
 export const ATLAS_TILES_PER_ROW = 16;
 export const ATLAS_SIZE = TILE_SIZE * ATLAS_TILES_PER_ROW; // 256
-export const ATLAS_UV_INSET = 0.25 / ATLAS_SIZE;
+export const ATLAS_UV_INSET = 0.5 / ATLAS_SIZE;
 
 // Directional face shading multipliers (spec exact)
 export const FACE_SHADE = {

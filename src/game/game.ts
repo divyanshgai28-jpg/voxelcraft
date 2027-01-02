@@ -265,7 +265,7 @@ export class VoxelCraftGame {
     const edges = new THREE.EdgesGeometry(boxGeo);
     this.selectionBox = new THREE.LineSegments(
       edges,
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.58 }),
+      new THREE.LineBasicMaterial({ color: 0x0e0e0e, transparent: true, opacity: 0.52 }),
     );
     this.selectionBox.visible = false;
     this.scene.add(this.selectionBox);
@@ -384,6 +384,9 @@ export class VoxelCraftGame {
   getXpState(): { xp: number; level: number; needed: number } {
     return { xp: this.xp, level: this.level, needed: xpForLevel(this.level) };
   }
+  getHealth(): number { return this.health; }
+  getHunger(): number { return this.hunger; }
+  getAir(): number { return this.air; }
 
   equipArmorFromSlot(invIdx: number): boolean {
     const slot = this.inventory[invIdx];
@@ -716,9 +719,16 @@ export class VoxelCraftGame {
       this.physics.yaw = data.player.yaw;
       this.physics.pitch = data.player.pitch;
       this.physics.flying = data.meta.mode === 'creative' && data.player.flying;
-      this.health = data.player.health;
-      this.hunger = data.player.hunger;
-      this.saturation = data.player.saturation;
+      this.health = Number.isFinite(data.player.health)
+        ? Math.max(1, Math.min(20, Math.round(data.player.health)))
+        : 20;
+      this.hunger = Number.isFinite(data.player.hunger)
+        ? Math.max(0, Math.min(20, Math.round(data.player.hunger)))
+        : 20;
+      this.saturation = Number.isFinite(data.player.saturation)
+        ? Math.max(0, Math.min(20, Math.round(data.player.saturation)))
+        : 5;
+      this.air = 20;
       this.selectedHotbar = data.player.selectedHotbar;
       this.inventory = data.player.inventory.length === 36 ? data.player.inventory : createEmptyInventory();
       this.armor = data.player.armor?.length === 4 ? data.player.armor : [null, null, null, null];
@@ -978,9 +988,10 @@ export class VoxelCraftGame {
     if (this.meta?.mode === 'creative' || amount <= 0 || this.uiMode === 'dead') return;
     const armorPts = this.getArmorPoints();
     const mitigated = Math.max(1, Math.round(amount * (1 - Math.min(0.8, armorPts * 0.04))));
-    this.health = Math.max(0, this.health - mitigated);
-    this.hurtFlash = 0.44;
+    this.health = Math.max(0, Math.round(this.health - mitigated));
+    this.hurtFlash = 0.48;
     this.screenShake = Math.min(0.28, 0.08 + mitigated * 0.025);
+    this.hudEmitTimer = 999;
     this.audio.playHit();
     if (this.health <= 0) {
       this.deathReason = source;
@@ -1192,7 +1203,7 @@ export class VoxelCraftGame {
     }
 
     if (!this.target.hit) {
-      if (slot && itemDef?.foodRestore && this.hunger < 20) this.eatSelected();
+      if (slot && itemDef?.foodRestore && (this.hunger < 20 || this.health < 20)) this.eatSelected();
       return;
     }
 
@@ -1272,7 +1283,7 @@ export class VoxelCraftGame {
 
     // Special item interactions: Buckets, Hoe tilling, Seeds planting, Bone Meal growth
     if (slot && itemDef) {
-      if (itemDef.foodRestore && this.hunger < 20) { this.eatSelected(); return; }
+      if (itemDef.foodRestore && (this.hunger < 20 || this.health < 20)) { this.eatSelected(); return; }
       if (slot.id === ItemId.BUCKET_EMPTY) {
         const tx0 = this.target.x, ty0 = this.target.y, tz0 = this.target.z;
         const bid = this.world.getBlock(tx0, ty0, tz0);
@@ -1397,6 +1408,10 @@ export class VoxelCraftGame {
     if (!def.foodRestore) return;
     this.hunger = Math.min(20, this.hunger + def.foodRestore);
     this.saturation = Math.min(20, this.saturation + 2);
+    if (this.health < 20) {
+      this.health = Math.min(20, this.health + (def.foodRestore >= 5 ? 2 : 1));
+    }
+    this.hudEmitTimer = 999;
     this.audio.playEat();
     slot.count -= 1;
     if (slot.count <= 0) this.inventory[this.selectedHotbar] = null;
@@ -1595,9 +1610,12 @@ export class VoxelCraftGame {
         if (this.saturation > 0) this.saturation = Math.max(0, this.saturation - 1);
         else this.hunger = Math.max(0, this.hunger - 1);
       }
-      if (this.hunger >= 18 && this.health < 20 && Math.random() < 0.025) {
+      if (this.hunger >= 18 && this.health < 20 && Math.random() < 0.008) {
         this.health = Math.min(20, this.health + 1);
-      } else if (this.hunger === 0 && this.health > 0 && Math.random() < 0.03) {
+        if (this.saturation > 0) this.saturation = Math.max(0, this.saturation - 1);
+        else this.hungerMoveAcc += 4;
+        this.hudEmitTimer = 999;
+      } else if (this.hunger === 0 && this.health > 0 && Math.random() < 0.025) {
         this.applyDamage(1, 'starved');
       }
     }
@@ -1708,7 +1726,7 @@ export class VoxelCraftGame {
               getBlock: (wx, wy, wz) => this.world!.getBlock(wx, wy, wz),
               onLand: (fallDist) => {
                 if (fallDist > 0.8) this.landDip = Math.min(0.16, fallDist * 0.045);
-                if (fallDist > 3.5) this.applyDamage(Math.floor(fallDist - 3), 'fall');
+                if (fallDist >= 3.5) this.applyDamage(Math.max(1, Math.floor(fallDist - 2.5)), 'fell from a high place');
                 if (fallDist > 1.2) {
                   const below = this.world!.getBlock(Math.floor(this.physics.x), Math.floor(this.physics.y - 0.2), Math.floor(this.physics.z));
                   this.audio.playStep(getBlockDef(below).sound);

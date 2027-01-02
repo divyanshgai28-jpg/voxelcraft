@@ -15,43 +15,138 @@ const GRASS_EMBLEM_SVG = `
   <polygon points="30,9 16,16 16,20 20,18 22,19 26,16 30,14" fill="#498732"/>
 </svg>`;
 
+const SUN_ICON_SVG = `<svg class="ui-ico" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="4" y="4" width="4" height="4" fill="#ffe056"/>
+  <rect x="5" y="1" width="2" height="2" fill="#ffe056"/>
+  <rect x="5" y="9" width="2" height="2" fill="#ffe056"/>
+  <rect x="1" y="5" width="2" height="2" fill="#ffe056"/>
+  <rect x="9" y="5" width="2" height="2" fill="#ffe056"/>
+  <rect x="2" y="2" width="1" height="1" fill="#ffb830"/>
+  <rect x="9" y="2" width="1" height="1" fill="#ffb830"/>
+  <rect x="2" y="9" width="1" height="1" fill="#ffb830"/>
+  <rect x="9" y="9" width="1" height="1" fill="#ffb830"/>
+</svg>`;
+
+const TROPHY_ICON_SVG = `<svg class="ui-ico" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="3" y="1" width="6" height="5" fill="#ffd94a"/>
+  <rect x="4" y="2" width="2" height="2" fill="#fff4a8"/>
+  <rect x="1" y="2" width="2" height="2" fill="#e5a824"/>
+  <rect x="9" y="2" width="2" height="2" fill="#e5a824"/>
+  <rect x="4" y="6" width="4" height="2" fill="#e5a824"/>
+  <rect x="5" y="8" width="2" height="2" fill="#b87d14"/>
+  <rect x="3" y="10" width="6" height="1" fill="#ffd94a"/>
+</svg>`;
+
+const PAUSE_ICON_SVG = `<svg class="ui-ico" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="2" y="2" width="3" height="8" fill="#ffffff"/>
+  <rect x="7" y="2" width="3" height="8" fill="#ffffff"/>
+</svg>`;
+
 const heartSvg = (state: 'full' | 'half' | 'empty'): string => {
-  const fillLeft = state === 'full' || state === 'half' ? '#ef4444' : '#303236';
-  const fillRight = state === 'full' ? '#ef4444' : '#303236';
-  const shine = state === 'empty' ? 'none' : '#ffa8a8';
-  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-    <path d="M1 1h2v1h2V1h2v1h1v3H7v1H6v1H5v1H4V7H3V6H2V5H1V2h0z" fill="#111"/>
-    <path d="M2 2h1v1h1v4H3V6H2V5H2V2z" fill="${fillLeft}"/>
-    <path d="M4 3h1V2h2v3H6v1H5v1H4V3z" fill="${fillRight}"/>
+  const bg = '#161013';
+  const sock = '#2c2024';
+  const L = state === 'empty' ? sock : '#eb2d2d';
+  const R = state === 'full' ? '#eb2d2d' : sock;
+  const Ld = state === 'empty' ? sock : '#b01414';
+  const Rd = state === 'full' ? '#b01414' : sock;
+  const Lh = state === 'empty' ? sock : '#ff6b6b';
+  const Rh = state === 'full' ? '#f54242' : sock;
+  const shine = state === 'empty' ? sock : '#ffd1d1';
+  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <rect x="2" y="0" width="2" height="1" fill="${bg}"/>
+    <rect x="5" y="0" width="2" height="1" fill="${bg}"/>
+    <rect x="1" y="1" width="1" height="1" fill="${bg}"/>
+    <rect x="4" y="1" width="1" height="1" fill="${bg}"/>
+    <rect x="7" y="1" width="1" height="1" fill="${bg}"/>
+    <rect x="0" y="2" width="1" height="3" fill="${bg}"/>
+    <rect x="8" y="2" width="1" height="3" fill="${bg}"/>
+    <rect x="1" y="5" width="1" height="1" fill="${bg}"/>
+    <rect x="7" y="5" width="1" height="1" fill="${bg}"/>
+    <rect x="2" y="6" width="1" height="1" fill="${bg}"/>
+    <rect x="6" y="6" width="1" height="1" fill="${bg}"/>
+    <rect x="3" y="7" width="1" height="1" fill="${bg}"/>
+    <rect x="5" y="7" width="1" height="1" fill="${bg}"/>
+    <rect x="4" y="8" width="1" height="1" fill="${bg}"/>
+    <rect x="2" y="1" width="2" height="1" fill="${Lh}"/>
+    <rect x="5" y="1" width="2" height="1" fill="${Rh}"/>
+    <rect x="1" y="2" width="4" height="1" fill="${L}"/>
+    <rect x="5" y="2" width="3" height="1" fill="${R}"/>
     <rect x="2" y="2" width="1" height="1" fill="${shine}"/>
+    <rect x="1" y="3" width="4" height="1" fill="${L}"/>
+    <rect x="5" y="3" width="3" height="1" fill="${R}"/>
+    <rect x="1" y="4" width="4" height="1" fill="${Ld}"/>
+    <rect x="5" y="4" width="3" height="1" fill="${Rd}"/>
+    <rect x="2" y="5" width="3" height="1" fill="${Ld}"/>
+    <rect x="5" y="5" width="2" height="1" fill="${Rd}"/>
+    <rect x="3" y="6" width="2" height="1" fill="${Ld}"/>
+    <rect x="5" y="6" width="1" height="1" fill="${Rd}"/>
+    <rect x="4" y="7" width="1" height="1" fill="${Ld}"/>
   </svg>`;
 };
 
 const foodSvg = (state: 'full' | 'half' | 'empty'): string => {
-  const fill = state === 'full' ? '#e5832d' : state === 'half' ? '#a05922' : '#303236';
-  const hi = state === 'empty' ? 'none' : '#ffd080';
-  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-    <path d="M4 1h3v1h1v3H7v1H5v1H4v1H2V7H1V6h1V5h1V4h1V2h0z" fill="#111"/>
-    <rect x="4" y="2" width="3" height="3" fill="${fill}"/>
-    <rect x="3" y="3" width="2" height="2" fill="${fill}"/>
-    <rect x="5" y="2" width="1" height="1" fill="${hi}"/>
-    <rect x="2" y="6" width="1" height="1" fill="#e5dfd3"/>
+  const bg = '#18110d';
+  const sock = '#2c221d';
+  const meat = state === 'full' ? '#cf6c26' : state === 'half' ? '#a65018' : sock;
+  const hi = state === 'full' ? '#f5a852' : state === 'half' ? '#cc7c34' : sock;
+  const dk = state === 'full' ? '#8c3c12' : state === 'half' ? '#6c2c0a' : sock;
+  const bone = state === 'empty' ? '#4a433e' : '#eee7da';
+  const tip = state === 'empty' ? '#3a3430' : '#cfc5b4';
+  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <rect x="4" y="0" width="3" height="1" fill="${bg}"/>
+    <rect x="3" y="1" width="1" height="1" fill="${bg}"/>
+    <rect x="7" y="1" width="1" height="1" fill="${bg}"/>
+    <rect x="2" y="2" width="1" height="3" fill="${bg}"/>
+    <rect x="8" y="2" width="1" height="3" fill="${bg}"/>
+    <rect x="3" y="5" width="4" height="1" fill="${bg}"/>
+    <rect x="1" y="5" width="2" height="2" fill="${bg}"/>
+    <rect x="0" y="6" width="2" height="3" fill="${bg}"/>
+    <rect x="2" y="7" width="2" height="2" fill="${bg}"/>
+    <rect x="4" y="1" width="3" height="1" fill="${hi}"/>
+    <rect x="3" y="2" width="5" height="1" fill="${meat}"/>
+    <rect x="4" y="2" width="2" height="1" fill="${hi}"/>
+    <rect x="3" y="3" width="5" height="1" fill="${meat}"/>
+    <rect x="3" y="4" width="4" height="1" fill="${dk}"/>
+    <rect x="2" y="5" width="1" height="1" fill="${bone}"/>
+    <rect x="1" y="6" width="2" height="1" fill="${bone}"/>
+    <rect x="1" y="7" width="1" height="1" fill="${tip}"/>
   </svg>`;
 };
 
 const bubbleSvg = (full: boolean): string =>
-  `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-    <circle cx="4.5" cy="4.5" r="3.4" fill="${full ? '#4fc3f7' : 'rgba(20,30,45,0.5)'}" stroke="${full ? '#e1f5fe' : '#355'}" stroke-width="0.9"/>
-    ${full ? '<rect x="3" y="2.5" width="1.4" height="1.4" fill="#fff"/>' : ''}
+  `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <rect x="2" y="0" width="5" height="1" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="1" y="1" width="1" height="1" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="7" y="1" width="1" height="1" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="0" y="2" width="1" height="5" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="8" y="2" width="1" height="5" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="1" y="7" width="1" height="1" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="7" y="7" width="1" height="1" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    <rect x="2" y="8" width="5" height="1" fill="${full ? '#1b4f7a' : '#263442'}"/>
+    ${full ? '<rect x="1" y="2" width="7" height="5" fill="#3bb6f0"/><rect x="2" y="1" width="5" height="7" fill="#3bb6f0"/><rect x="2" y="2" width="2" height="2" fill="#e6f9ff"/><rect x="2" y="5" width="5" height="2" fill="#1d85c4"/>' : ''}
   </svg>`;
 
 const armorSvg = (state: 'full' | 'half' | 'empty'): string => {
-  const fillL = state === 'full' || state === 'half' ? '#d4dbe4' : '#2d3138';
-  const fillR = state === 'full' ? '#b8c4d4' : '#2d3138';
-  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-    <path d="M1 1h7v4L4.5 8 1 5V1z" fill="#111"/>
-    <path d="M2 2h2.5v4.6L2 4.5V2z" fill="${fillL}"/>
-    <path d="M4.5 2H7v2.5L4.5 6.6V2z" fill="${fillR}"/>
+  const bg = '#131820';
+  const sock = '#28303b';
+  const L = state === 'empty' ? sock : '#dce4ee';
+  const R = state === 'full' ? '#b0bdd0' : sock;
+  const hi = state === 'empty' ? sock : '#ffffff';
+  return `<svg class="vital-svg" viewBox="0 0 9 9" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <rect x="0" y="1" width="3" height="1" fill="${bg}"/>
+    <rect x="6" y="1" width="3" height="1" fill="${bg}"/>
+    <rect x="3" y="2" width="3" height="1" fill="${bg}"/>
+    <rect x="0" y="2" width="1" height="3" fill="${bg}"/>
+    <rect x="8" y="2" width="1" height="3" fill="${bg}"/>
+    <rect x="1" y="5" width="1" height="3" fill="${bg}"/>
+    <rect x="7" y="5" width="1" height="3" fill="${bg}"/>
+    <rect x="2" y="8" width="5" height="1" fill="${bg}"/>
+    <rect x="1" y="2" width="2" height="2" fill="${L}"/>
+    <rect x="1" y="2" width="1" height="1" fill="${hi}"/>
+    <rect x="6" y="2" width="2" height="2" fill="${R}"/>
+    <rect x="2" y="3" width="3" height="5" fill="${L}"/>
+    <rect x="5" y="3" width="2" height="5" fill="${R}"/>
+    <rect x="2" y="4" width="1" height="1" fill="${hi}"/>
   </svg>`;
 };
 
@@ -59,7 +154,7 @@ const SPLASHES = [
   'Watch out for Creepers!',
   'Now with Bows & TNT!',
   'Hunt, Farm, Craft, Conquer!',
-  '100% Offline Complete Edition!',
+  'Pixel-Crafted & 100% Offline!',
 ];
 
 export class UIManager {
@@ -71,6 +166,7 @@ export class UIManager {
   private selectedInvSlot: number | null = null;
   private craftGrid: (InventorySlot | null)[] = new Array(9).fill(null);
   private splashText = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
+  private skyMenuOpen = false;
   private toastEl: HTMLElement | null = null;
   private toastTimer: number | null = null;
 
@@ -83,15 +179,17 @@ export class UIManager {
   private airEl: HTMLElement | null = null;
   private xpFillEl: HTMLElement | null = null;
   private xpLevelEl: HTMLElement | null = null;
-  private goalsBtnEl: HTMLElement | null = null;
+  private goalsCountEl: HTMLElement | null = null;
   private creativeChipEl: HTMLElement | null = null;
   private vitalsWrap: HTMLElement | null = null;
   private itemLabelEl: HTMLElement | null = null;
   private targetLabelEl: HTMLElement | null = null;
   private shaderPillEl: HTMLElement | null = null;
   private rainPillEl: HTMLElement | null = null;
+  private skyPopoverEl: HTMLElement | null = null;
   private compassEl: HTMLElement | null = null;
   private itemLabelTimer: number | null = null;
+  private heartAnimTimer: number | null = null;
   private hotbarSlotEls: HTMLButtonElement[] = [];
   private sneakBtnEl: HTMLElement | null = null;
   private flyDownBtnEl: HTMLElement | null = null;
@@ -199,8 +297,8 @@ export class UIManager {
       this.rainPillEl.classList.toggle('rain-active', snap.raining);
       this.rainPillEl.textContent = snap.raining ? 'Rain: ON' : 'Clear';
     }
-    if (this.goalsBtnEl) {
-      this.goalsBtnEl.textContent = `🏆 ${snap.goalsUnlocked}/${snap.goalsTotal}`;
+    if (this.goalsCountEl) {
+      this.goalsCountEl.textContent = `${snap.goalsUnlocked}/${snap.goalsTotal}`;
     }
 
     const t = snap.dayTime;
@@ -215,7 +313,7 @@ export class UIManager {
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
       const memStr = snap.heapMB !== null ? ` | Heap: ${snap.heapMB.toFixed(0)}MB` : '';
       this.f3El.innerHTML =
-        `<b>VoxelCraft v5.0</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `<b>VoxelCraft v5.1</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
         `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)} (${snap.compass})<br>` +
         `Biome: ${snap.biome} | Time: ${clock}${snap.raining ? ' | Rain' : ''}<br>` +
         `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight} | Armor: ${snap.armor} | Lv.${snap.xpLevel}<br>` +
@@ -226,12 +324,13 @@ export class UIManager {
     if (this.creativeChipEl) this.creativeChipEl.style.display = snap.mode === 'creative' ? 'inline-block' : 'none';
 
     if (this.armorEl) {
-      this.armorEl.style.display = snap.mode === 'survival' && snap.armor > 0 ? 'flex' : 'none';
-      if (snap.armor !== this.lastArmor) {
-        this.lastArmor = snap.armor;
+      const armorInt = Math.max(0, Math.min(20, Math.round(snap.armor)));
+      this.armorEl.style.display = snap.mode === 'survival' && armorInt > 0 ? 'flex' : 'none';
+      if (armorInt !== this.lastArmor) {
+        this.lastArmor = armorInt;
         let html = '';
         for (let i = 0; i < 10; i++) {
-          const st = snap.armor >= (i + 1) * 2 ? 'full' : snap.armor === i * 2 + 1 ? 'half' : 'empty';
+          const st = armorInt >= (i + 1) * 2 ? 'full' : armorInt === i * 2 + 1 ? 'half' : 'empty';
           html += armorSvg(st);
         }
         this.armorEl.innerHTML = html;
@@ -241,25 +340,42 @@ export class UIManager {
     if (this.xpFillEl) this.xpFillEl.style.width = `${Math.round(Math.min(1, snap.xpProgress) * 100)}%`;
     if (this.xpLevelEl) this.xpLevelEl.textContent = snap.xpLevel > 0 ? String(snap.xpLevel) : '';
 
-    if (snap.mode !== this.lastMode || snap.health !== this.lastHealth) {
-      this.lastHealth = snap.health;
+    const hpInt = Number.isFinite(snap.health) ? Math.max(0, Math.min(20, Math.round(snap.health))) : 20;
+    if (snap.mode !== this.lastMode || hpInt !== this.lastHealth) {
+      const prev = this.lastHealth;
+      this.lastHealth = hpInt;
       if (this.heartsEl) {
-        this.heartsEl.classList.toggle('low-hp', snap.health > 0 && snap.health <= 6);
+        this.heartsEl.classList.toggle('low-hp', hpInt > 0 && hpInt <= 6);
+        this.heartsEl.title = `${hpInt}/20 HP`;
+        this.heartsEl.setAttribute('aria-label', `Health ${hpInt} of 20`);
         let html = '';
         for (let i = 0; i < 10; i++) {
-          const st = snap.health >= (i + 1) * 2 ? 'full' : snap.health === i * 2 + 1 ? 'half' : 'empty';
+          const st = hpInt >= (i + 1) * 2 ? 'full' : hpInt === i * 2 + 1 ? 'half' : 'empty';
           html += heartSvg(st);
         }
         this.heartsEl.innerHTML = html;
+        if (prev >= 0 && hpInt !== prev && snap.mode === this.lastMode) {
+          const cls = hpInt < prev ? 'heart-hurt' : 'heart-heal';
+          this.heartsEl.classList.remove('heart-hurt', 'heart-heal');
+          void this.heartsEl.offsetWidth;
+          this.heartsEl.classList.add(cls);
+          if (this.heartAnimTimer !== null) window.clearTimeout(this.heartAnimTimer);
+          this.heartAnimTimer = window.setTimeout(() => {
+            this.heartsEl?.classList.remove('heart-hurt', 'heart-heal');
+          }, 360);
+        }
       }
     }
-    if (snap.mode !== this.lastMode || snap.hunger !== this.lastHunger) {
-      this.lastHunger = snap.hunger;
+    const foodInt = Number.isFinite(snap.hunger) ? Math.max(0, Math.min(20, Math.round(snap.hunger))) : 20;
+    if (snap.mode !== this.lastMode || foodInt !== this.lastHunger) {
+      this.lastHunger = foodInt;
       if (this.hungerEl) {
-        this.hungerEl.classList.toggle('low-food', snap.hunger <= 6);
+        this.hungerEl.classList.toggle('low-food', foodInt <= 6);
+        this.hungerEl.title = `${foodInt}/20 Hunger`;
+        this.hungerEl.setAttribute('aria-label', `Hunger ${foodInt} of 20`);
         let html = '';
         for (let i = 0; i < 10; i++) {
-          const st = snap.hunger >= (i + 1) * 2 ? 'full' : snap.hunger === i * 2 + 1 ? 'half' : 'empty';
+          const st = foodInt >= (i + 1) * 2 ? 'full' : foodInt === i * 2 + 1 ? 'half' : 'empty';
           html += foodSvg(st);
         }
         this.hungerEl.innerHTML = html;
@@ -383,7 +499,7 @@ export class UIManager {
 
       <div class="vc-menu-footer">
         <span><b>Move</b> WASD / Joystick • <b>Fight/Mine</b> Click / Hold • <b>Use/Bow/Door/Chest</b> Right-Click / Tap • <b>Bag</b> E</span>
-        <span>VoxelCraft v5.0 · Complete Edition</span>
+        <span>VoxelCraft v5.1 · Complete Edition</span>
       </div>
     `;
 
@@ -511,8 +627,20 @@ export class UIManager {
     this.compassEl = compass;
     this.root.appendChild(compass);
 
-    const demoBar = document.createElement('div');
-    demoBar.className = 'hud-demo-bar';
+    const skyWrap = document.createElement('div');
+    skyWrap.className = 'hud-sky-wrap';
+    const skyToggle = document.createElement('button');
+    skyToggle.id = 'btn-hud-sky';
+    skyToggle.className = `vc-btn small hud-icon-btn ${this.skyMenuOpen ? 'active' : ''}`;
+    skyToggle.title = 'Sky, Weather & Shaders';
+    skyToggle.innerHTML = `${SUN_ICON_SVG}<span>Sky</span>`;
+    skyWrap.appendChild(skyToggle);
+
+    const skyPopover = document.createElement('div');
+    skyPopover.className = 'hud-sky-popover';
+    skyPopover.style.display = this.skyMenuOpen ? 'flex' : 'none';
+    this.skyPopoverEl = skyPopover;
+
     const presets: Array<['dawn' | 'day' | 'golden' | 'night', string]> = [
       ['dawn', 'Dawn'], ['day', 'Day'], ['golden', 'Golden'], ['night', 'Night'],
     ];
@@ -525,7 +653,7 @@ export class UIManager {
         this.game.setDayTimePreset(id);
       });
       this.timePillEls[id] = btn;
-      demoBar.appendChild(btn);
+      skyPopover.appendChild(btn);
     }
     const rainBtn = document.createElement('button');
     rainBtn.className = 'demo-pill';
@@ -535,7 +663,7 @@ export class UIManager {
       this.game.toggleRain();
     });
     this.rainPillEl = rainBtn;
-    demoBar.appendChild(rainBtn);
+    skyPopover.appendChild(rainBtn);
 
     const shaderBtn = document.createElement('button');
     shaderBtn.className = `demo-pill ${this.settings.shadersEnabled ? 'active' : ''}`;
@@ -545,8 +673,16 @@ export class UIManager {
       this.game.toggleShaders();
     });
     this.shaderPillEl = shaderBtn;
-    demoBar.appendChild(shaderBtn);
-    this.root.appendChild(demoBar);
+    skyPopover.appendChild(shaderBtn);
+
+    skyToggle.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      this.skyMenuOpen = !this.skyMenuOpen;
+      skyToggle.classList.toggle('active', this.skyMenuOpen);
+      if (this.skyPopoverEl) this.skyPopoverEl.style.display = this.skyMenuOpen ? 'flex' : 'none';
+    });
+    skyWrap.appendChild(skyPopover);
+    this.root.appendChild(skyWrap);
 
     const f3 = document.createElement('div');
     f3.className = 'hud-f3';
@@ -557,12 +693,12 @@ export class UIManager {
     const topRight = document.createElement('div');
     topRight.className = 'hud-top-right';
     topRight.innerHTML = `
-      <button id="btn-hud-goals" class="vc-btn small" title="Goals / Advancements">🏆 0/${ACHIEVEMENTS.length}</button>
+      <button id="btn-hud-goals" class="vc-btn small hud-icon-btn" title="Goals / Advancements">${TROPHY_ICON_SVG}<span id="goals-count">0/${ACHIEVEMENTS.length}</span></button>
       <button id="btn-hud-bag" class="vc-btn primary small">Bag (E)</button>
       <button id="btn-hud-f3" class="vc-btn small">F3</button>
-      <button id="btn-hud-pause" class="vc-btn small">❚❚</button>
+      <button id="btn-hud-pause" class="vc-btn small hud-icon-btn" aria-label="Pause" title="Pause">${PAUSE_ICON_SVG}</button>
     `;
-    this.goalsBtnEl = topRight.querySelector('#btn-hud-goals');
+    this.goalsCountEl = topRight.querySelector('#goals-count');
     topRight.querySelector('#btn-hud-goals')?.addEventListener('click', () => this.game.toggleGoals());
     topRight.querySelector('#btn-hud-bag')?.addEventListener('click', () => this.game.toggleInventory());
     topRight.querySelector('#btn-hud-f3')?.addEventListener('click', () => this.game.toggleF3());
@@ -575,6 +711,10 @@ export class UIManager {
       const mmCanvas = document.createElement('canvas');
       mmCanvas.id = 'vc-minimap';
       mmWrap.appendChild(mmCanvas);
+      const mmPin = document.createElement('div');
+      mmPin.className = 'hud-minimap-n';
+      mmPin.textContent = 'N';
+      mmWrap.appendChild(mmPin);
       this.root.appendChild(mmWrap);
     }
 
@@ -586,10 +726,11 @@ export class UIManager {
     this.itemLabelEl = itemLabel;
     bc.appendChild(itemLabel);
 
+    const isCreative = this.game.getMeta()?.mode === 'creative';
     const creativeChip = document.createElement('div');
     creativeChip.className = 'hud-creative-chip';
     creativeChip.textContent = 'CREATIVE MODE · Double-tap Space/▲ to Fly';
-    creativeChip.style.display = 'none';
+    creativeChip.style.display = isCreative ? 'inline-block' : 'none';
     this.creativeChipEl = creativeChip;
     bc.appendChild(creativeChip);
 
@@ -599,29 +740,61 @@ export class UIManager {
     this.airEl = airRow;
     bc.appendChild(airRow);
 
+    const curArmor = Math.max(0, Math.min(20, Math.round(this.game.getArmorPoints())));
     const armorRow = document.createElement('div');
     armorRow.className = 'hud-armor-row';
-    armorRow.style.display = 'none';
+    armorRow.style.display = !isCreative && curArmor > 0 ? 'flex' : 'none';
+    let aHtml = '';
+    for (let i = 0; i < 10; i++) {
+      aHtml += armorSvg(curArmor >= (i + 1) * 2 ? 'full' : curArmor === i * 2 + 1 ? 'half' : 'empty');
+    }
+    armorRow.innerHTML = aHtml;
     this.armorEl = armorRow;
+    this.lastArmor = curArmor;
     bc.appendChild(armorRow);
 
     const vitals = document.createElement('div');
     vitals.className = 'hud-vitals';
+    vitals.style.display = isCreative ? 'none' : 'flex';
+    const curHp = Number.isFinite(this.game.getHealth()) ? Math.max(0, Math.min(20, Math.round(this.game.getHealth()))) : 20;
+    const curFood = Number.isFinite(this.game.getHunger()) ? Math.max(0, Math.min(20, Math.round(this.game.getHunger()))) : 20;
     this.heartsEl = document.createElement('div');
-    this.heartsEl.className = 'hud-bar-pill';
+    this.heartsEl.className = `hud-bar-pill${curHp > 0 && curHp <= 6 ? ' low-hp' : ''}`;
+    this.heartsEl.title = `${curHp}/20 HP`;
+    this.heartsEl.setAttribute('aria-label', `Health ${curHp} of 20`);
+    let hHtml = '';
+    for (let i = 0; i < 10; i++) {
+      hHtml += heartSvg(curHp >= (i + 1) * 2 ? 'full' : curHp === i * 2 + 1 ? 'half' : 'empty');
+    }
+    this.heartsEl.innerHTML = hHtml;
+    this.lastHealth = curHp;
+
     this.hungerEl = document.createElement('div');
-    this.hungerEl.className = 'hud-bar-pill';
+    this.hungerEl.className = `hud-bar-pill${curFood <= 6 ? ' low-food' : ''}`;
+    this.hungerEl.title = `${curFood}/20 Hunger`;
+    this.hungerEl.setAttribute('aria-label', `Hunger ${curFood} of 20`);
+    let fHtml = '';
+    for (let i = 0; i < 10; i++) {
+      fHtml += foodSvg(curFood >= (i + 1) * 2 ? 'full' : curFood === i * 2 + 1 ? 'half' : 'empty');
+    }
+    this.hungerEl.innerHTML = fHtml;
+    this.lastHunger = curFood;
+    this.lastMode = this.game.getMeta()?.mode ?? 'survival';
+
     vitals.appendChild(this.heartsEl);
     vitals.appendChild(this.hungerEl);
     this.vitalsWrap = vitals;
     bc.appendChild(vitals);
 
+    const xpState = this.game.getXpState();
     const xpWrap = document.createElement('div');
     xpWrap.className = 'hud-xp-wrap';
     const xpFill = document.createElement('div');
     xpFill.className = 'hud-xp-fill';
+    xpFill.style.width = `${Math.round(Math.min(1, xpState.xp / Math.max(1, xpState.needed)) * 100)}%`;
     const xpLvl = document.createElement('div');
     xpLvl.className = 'hud-xp-level';
+    xpLvl.textContent = xpState.level > 0 ? String(xpState.level) : '';
     this.xpFillEl = xpFill;
     this.xpLevelEl = xpLvl;
     xpWrap.appendChild(xpFill);

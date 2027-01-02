@@ -101,18 +101,54 @@ function paintOreTile(ctx: CanvasRenderingContext2D, tile: Tile, oreHex: string,
   });
 }
 
+function paintGrassTop(ctx: CanvasRenderingContext2D, tile: Tile, seed: number): void {
+  const base = hexToRgb('#67a948');
+  drawTilePixels(ctx, tile, (x, y) => {
+    const cluster = noise(seed, Math.floor(x / 2), Math.floor(y / 2));
+    const fine = noise(seed + 11, x, y);
+    const blade = fine > 0.84 && y > 0;
+    const tone = blade ? 1.12 : 0.90 + cluster * 0.22;
+    const c = shadeRgb(base, tone, (fine - 0.5) * 14);
+    return [c[0], c[1], c[2], 255];
+  });
+}
+
+function paintDirtTile(ctx: CanvasRenderingContext2D, tile: Tile, seed: number): void {
+  const base = hexToRgb('#845d3f');
+  drawTilePixels(ctx, tile, (x, y) => {
+    const n = noise(seed, x, y);
+    const clump = noise(seed + 9, Math.floor(x / 2), Math.floor(y / 2));
+    if (n > 0.93) return [126, 118, 108, 255]; // subtle tiny pebble
+    const tone = 0.88 + clump * 0.22;
+    const c = shadeRgb(base, tone, (n - 0.5) * 18);
+    return [c[0], c[1], c[2], 255];
+  });
+}
+
+function paintStoneTile(ctx: CanvasRenderingContext2D, tile: Tile, seed: number): void {
+  const base = hexToRgb('#808286');
+  drawTilePixels(ctx, tile, (x, y) => {
+    const strata = Math.sin(y * 0.9 + noise(seed + 3, Math.floor(x / 3), Math.floor(y / 2)) * 2.2);
+    const n = noise(seed, x, y);
+    const tone = strata > 0.65 ? 1.07 : strata < -0.65 ? 0.9 : 1.0;
+    const c = shadeRgb(base, tone, (n - 0.5) * 16);
+    return [c[0], c[1], c[2], 255];
+  });
+}
+
 function paintPlanks(ctx: CanvasRenderingContext2D, tile: Tile, baseHex: string, seed: number): void {
   const base = hexToRgb(baseHex);
   drawTilePixels(ctx, tile, (x, y) => {
     const plank = Math.floor(y / 4);
-    const seamY = y % 4 === 0;
-    const seamX = (x + plank * 5) % 16 === 0 && plank % 2 === 0;
-    if (seamY || seamX) {
-      const c = shadeRgb(base, 0.7);
+    const inPlankY = y % 4;
+    const jointX = (x + plank * 6 + 3) % 16 === 0 && (plank % 2 === 0 || x > 5);
+    if (inPlankY === 0 || jointX) {
+      const c = shadeRgb(base, 0.62);
       return [c[0], c[1], c[2], 255];
     }
-    const grain = (noise(seed + plank * 7, Math.floor(x / 2), y) - 0.5) * 20;
-    const tone = plank % 2 === 0 ? 1.03 : 0.96;
+    const grain = (noise(seed + plank * 7, Math.floor(x / 2), y) - 0.5) * 16;
+    const bevel = inPlankY === 1 ? 1.09 : inPlankY === 3 ? 0.92 : 1.0;
+    const tone = (plank % 2 === 0 ? 1.03 : 0.95) * bevel;
     const c = shadeRgb(base, tone, grain);
     return [c[0], c[1], c[2], 255];
   });
@@ -129,8 +165,9 @@ function paintBricks(ctx: CanvasRenderingContext2D, tile: Tile, brickHex: string
       const c = shadeRgb(mortar, 1, g);
       return [c[0], c[1], c[2], 255];
     }
-    const g = (noise(seed + row, x, y) - 0.5) * 22;
-    const vary = 0.92 + noise(seed + 55, Math.floor((x + offset) / 8), row) * 0.16;
+    const g = (noise(seed + row, x, y) - 0.5) * 18;
+    const hi = y % 4 === 1 ? 1.08 : 1.0;
+    const vary = (0.92 + noise(seed + 55, Math.floor((x + offset) / 8), row) * 0.16) * hi;
     const c = shadeRgb(brick, vary, g);
     return [c[0], c[1], c[2], 255];
   });
@@ -156,9 +193,10 @@ function paintLeaves(ctx: CanvasRenderingContext2D, tile: Tile, baseHex: string,
   const base = hexToRgb(baseHex);
   drawTilePixels(ctx, tile, (x, y) => {
     const n = noise(seed, x, y);
-    if (n < 0.24) return [0, 0, 0, 0]; // Fancy cutout gaps
-    const tone = n > 0.78 ? 1.24 : n > 0.48 ? 1.0 : 0.72;
-    const c = shadeRgb(base, tone, (n - 0.5) * 18);
+    const cl = noise(seed + 4, Math.floor(x / 2), Math.floor(y / 2));
+    if (n * 0.7 + cl * 0.3 < 0.24) return [0, 0, 0, 0];
+    const tone = cl > 0.72 ? 1.2 : cl > 0.4 ? 1.0 : 0.72;
+    const c = shadeRgb(base, tone, (n - 0.5) * 16);
     return [c[0], c[1], c[2], 255];
   });
 }
@@ -171,31 +209,39 @@ function paintGrassSide(ctx: CanvasRenderingContext2D, tile: Tile, topHex: strin
   const top = hexToRgb(topHex);
   const dirt = hexToRgb(dirtHex);
   drawTilePixels(ctx, tile, (x, y) => {
-    const overhang = 3 + Math.floor(noise(seed, x, 0) * 3);
+    const overhang = 3 + Math.floor(noise(seed, Math.floor(x / 1), 0) * 3.2);
     if (y < overhang) {
-      const c = shadeRgb(top, y === 0 ? 1.08 : 0.96, (noise(seed + 1, x, y) - 0.5) * 24);
+      const f = y === 0 ? 1.12 : y === overhang - 1 ? 0.82 : 0.98;
+      const c = shadeRgb(top, f, (noise(seed + 1, x, y) - 0.5) * 16);
       return [c[0], c[1], c[2], 255];
     }
-    const c = shadeRgb(dirt, 1, (noise(seed + 2, x, y) - 0.5) * 28);
+    // Crisp contact shadow right under grass overhang
+    const lipShadow = y === overhang ? 0.76 : 1.0;
+    const n = noise(seed + 2, x, y);
+    if (y > overhang + 1 && n > 0.94) return [124, 116, 106, 255];
+    const clump = noise(seed + 9, Math.floor(x / 2), Math.floor(y / 2));
+    const c = shadeRgb(dirt, lipShadow * (0.9 + clump * 0.2), (n - 0.5) * 18);
     return [c[0], c[1], c[2], 255];
   });
 }
 
 function paintCobble(ctx: CanvasRenderingContext2D, tile: Tile, mossy: boolean): void {
-  const stone = hexToRgb('#7f7f7f');
-  const moss = hexToRgb('#4d7b38');
+  const stone = hexToRgb('#7f8286');
+  const moss = hexToRgb('#4e8238');
   drawTilePixels(ctx, tile, (x, y) => {
-    // Crisp cellular cobblestone pattern
-    const gx = Math.floor(x / 4);
-    const gy = Math.floor(y / 4);
-    const border = x % 4 === 0 || y % 4 === 0 || (gx + gy) % 3 === 0 && x % 4 === 3;
-    const n = noise(311 + gx * 3 + gy * 11, x, y);
-    if (mossy && (n > 0.65 || (border && n > 0.35))) {
-      const c = shadeRgb(moss, border ? 0.78 : 1.04, (n - 0.5) * 26);
+    const row = Math.floor(y / 4);
+    const ox = (row % 2) * 2;
+    const rx = (x + ox) % 16;
+    const gx = Math.floor(rx / 5);
+    const border = y % 4 === 0 || rx % 5 === 0 || ((gx + row) % 3 === 0 && y % 4 === 3 && rx % 5 === 4);
+    const n = noise(311 + gx * 3 + row * 11, x, y);
+    if (mossy && (n > 0.64 || (border && n > 0.34))) {
+      const c = shadeRgb(moss, border ? 0.72 : 1.05, (n - 0.5) * 22);
       return [c[0], c[1], c[2], 255];
     }
-    const f = border ? 0.66 : 0.92 + (noise(317, gx, gy) - 0.5) * 0.25;
-    const c = shadeRgb(stone, f, (n - 0.5) * 18);
+    const bevel = y % 4 === 1 ? 1.1 : y % 4 === 3 ? 0.88 : 1.0;
+    const f = border ? 0.60 : (0.90 + (noise(317, gx, row) - 0.5) * 0.24) * bevel;
+    const c = shadeRgb(stone, f, (n - 0.5) * 14);
     return [c[0], c[1], c[2], 255];
   });
 }
@@ -267,10 +313,10 @@ export function createAtlas(): AtlasAssets {
   ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
 
   // Row 0
-  paintNoiseTile(ctx, Tile.GRASS_TOP, '#6aa84f', 1, 24);
-  paintGrassSide(ctx, Tile.GRASS_SIDE, '#6aa84f', '#866043', 2);
-  paintNoiseTile(ctx, Tile.DIRT, '#866043', 3, 26);
-  paintNoiseTile(ctx, Tile.STONE, '#7f7f7f', 4, 22);
+  paintGrassTop(ctx, Tile.GRASS_TOP, 1);
+  paintGrassSide(ctx, Tile.GRASS_SIDE, '#67a948', '#845d3f', 2);
+  paintDirtTile(ctx, Tile.DIRT, 3);
+  paintStoneTile(ctx, Tile.STONE, 4);
   paintCobble(ctx, Tile.COBBLESTONE, false);
   paintNoiseTile(ctx, Tile.BEDROCK, '#3b3b3b', 6, 36);
   paintNoiseTile(ctx, Tile.SAND, '#dfd19f', 7, 16);
@@ -318,26 +364,47 @@ export function createAtlas(): AtlasAssets {
   paintOreTile(ctx, Tile.REDSTONE_ORE, '#d62828', 23);
   paintOreTile(ctx, Tile.DIAMOND_ORE, '#4ae6e0', 24);
 
-  // Crafting table top (3x3 grid)
+  // Crafting table top (crisp 3x3 beveled carpentry grid)
   drawTilePixels(ctx, Tile.CRAFTING_TOP, (x, y) => {
     const border = x === 0 || y === 0 || x === 15 || y === 15;
     const grid = x === 5 || x === 10 || y === 5 || y === 10;
-    const base = hexToRgb(border ? '#6a4725' : grid ? '#4a2f15' : '#9f6e3f');
-    const c = shadeRgb(base, 1, (noise(25, x, y) - 0.5) * 14);
+    const base = hexToRgb(border ? '#5a3a1c' : grid ? '#3e2711' : '#a87442');
+    const bevel = !border && (x % 5 === 1 || y % 5 === 1) ? 1.1 : 1.0;
+    const c = shadeRgb(base, bevel, (noise(25, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
   drawTilePixels(ctx, Tile.CRAFTING_SIDE, (x, y) => {
-    const plank = hexToRgb(y < 3 ? '#7c532c' : '#a87846');
-    const tool = y >= 5 && y <= 11 && ((x === 3 || x === 4) || (x >= 10 && x <= 12 && y <= 8));
-    if (tool) return [92, 96, 102, 255];
-    const c = shadeRgb(plank, y % 4 === 0 ? 0.78 : 1.0, (noise(26, x, y) - 0.5) * 14);
+    if (x === 0 || x === 15 || y === 15) return [86, 54, 26, 255];
+    if (y < 3) {
+      const c = shadeRgb(hexToRgb(y === 2 ? '#58371a' : '#7b512b'), 1, (noise(26, x, y) - 0.5) * 12);
+      return [c[0], c[1], c[2], 255];
+    }
+    // Hammer (left) + pliers/chisel (right) on paneled workbench side
+    const hammerHead = y >= 5 && y <= 7 && x >= 3 && x <= 7;
+    const hammerHandle = y >= 8 && y <= 13 && x === 5;
+    const chiselTip = y >= 5 && y <= 8 && x >= 10 && x <= 11;
+    const chiselHandle = y >= 9 && y <= 13 && x >= 10 && x <= 11;
+    if (hammerHead) return y === 5 ? [168, 174, 184, 255] : [104, 110, 118, 255];
+    if (hammerHandle) return [92, 62, 34, 255];
+    if (chiselTip) return [184, 190, 198, 255];
+    if (chiselHandle) return [124, 52, 38, 255];
+    const inPlank = y % 4;
+    const c = shadeRgb(hexToRgb('#b2824e'), inPlank === 0 ? 0.72 : inPlank === 1 ? 1.06 : 0.98, (noise(26, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
   drawTilePixels(ctx, Tile.CRAFTING_FRONT, (x, y) => {
-    const plank = hexToRgb(y < 3 ? '#7c532c' : '#a87846');
-    const saw = y >= 6 && y <= 12 && x >= 5 && x <= 10 && (x === 5 || y === 6 || x === 10);
-    if (saw) return [160, 168, 178, 255];
-    const c = shadeRgb(plank, y % 4 === 0 ? 0.78 : 1.0, (noise(27, x, y) - 0.5) * 14);
+    if (x === 0 || x === 15 || y === 15) return [86, 54, 26, 255];
+    if (y < 3) {
+      const c = shadeRgb(hexToRgb(y === 2 ? '#58371a' : '#7b512b'), 1, (noise(27, x, y) - 0.5) * 12);
+      return [c[0], c[1], c[2], 255];
+    }
+    // Clean diagonal hand saw hanging on the front of the workbench
+    const sawHandle = x >= 3 && x <= 5 && y >= 5 && y <= 7;
+    const sawBlade = y >= 6 && y <= 11 && x >= 6 && x <= 12 && Math.abs((x - 6) - (y - 6)) <= 2;
+    if (sawHandle) return [132, 64, 34, 255];
+    if (sawBlade) return y === 11 || x === 12 ? [118, 126, 136, 255] : [192, 198, 206, 255];
+    const inPlank = y % 4;
+    const c = shadeRgb(hexToRgb('#b2824e'), inPlank === 0 ? 0.72 : inPlank === 1 ? 1.06 : 0.98, (noise(27, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
 
@@ -487,21 +554,28 @@ export function createAtlas(): AtlasAssets {
 
   drawTilePixels(ctx, Tile.CHEST_TOP, (x, y) => {
     const rim = x === 0 || x === 15 || y === 0 || y === 15;
-    if (rim) return [64, 42, 20, 255];
-    const c = shadeRgb(hexToRgb('#a67136'), y % 3 === 0 ? 0.92 : 1.0, (noise(59, x, y) - 0.5) * 14);
+    const strap = x === 1 || x === 14 || y === 1 || y === 14;
+    if (rim) return [48, 30, 14, 255];
+    if (strap) return [88, 60, 30, 255];
+    const c = shadeRgb(hexToRgb('#b67f3c'), y % 4 === 0 ? 0.90 : y % 4 === 1 ? 1.06 : 1.0, (noise(59, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
   drawTilePixels(ctx, Tile.CHEST_SIDE, (x, y) => {
-    if (x === 0 || x === 15 || y === 0 || y === 15 || y === 5) return [60, 39, 18, 255];
-    const c = shadeRgb(hexToRgb('#95622a'), y < 5 ? 1.06 : 0.94, (noise(60, x, y) - 0.5) * 14);
+    if (x === 0 || x === 15 || y === 0 || y === 15 || y === 5) return [48, 30, 14, 255];
+    const band = x === 1 || x === 14 || y === 1 || y === 14;
+    if (band) return [92, 62, 30, 255];
+    const c = shadeRgb(hexToRgb('#a46e31'), y < 5 ? 1.08 : y === 6 ? 0.85 : 0.95, (noise(60, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
   drawTilePixels(ctx, Tile.CHEST_FRONT, (x, y) => {
     if (x >= 6 && x <= 9 && y >= 4 && y <= 8) {
-      return y === 5 || y === 6 ? [232, 198, 72, 255] : [182, 146, 36, 255]; // brass latch!
+      if (x === 6 || x === 9 || y === 8) return [124, 96, 30, 255];
+      return y === 5 ? [252, 224, 108, 255] : [206, 168, 52, 255]; // gleaming brass clasp
     }
-    if (x === 0 || x === 15 || y === 0 || y === 15 || y === 5) return [60, 39, 18, 255];
-    const c = shadeRgb(hexToRgb('#9b662c'), y < 5 ? 1.06 : 0.94, (noise(61, x, y) - 0.5) * 14);
+    if (x === 0 || x === 15 || y === 0 || y === 15 || y === 5) return [48, 30, 14, 255];
+    const band = x === 1 || x === 14 || y === 1 || y === 14;
+    if (band) return [92, 62, 30, 255];
+    const c = shadeRgb(hexToRgb('#a97335'), y < 5 ? 1.08 : y === 6 ? 0.85 : 0.95, (noise(61, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
   drawTilePixels(ctx, Tile.LADDER, (x, y) => {
@@ -568,14 +642,36 @@ export function createAtlas(): AtlasAssets {
     return [198, 52, 12, 255];
   });
 
-  // Oak Door (framed panel + brass doorknob)
+  // Oak Door bottom half (recessed wood panels + iron hinge + waist-height brass doorknob)
   drawTilePixels(ctx, Tile.OAK_DOOR, (x, y) => {
-    if (x === 0 || x === 15 || y === 0 || y === 15) return [84, 56, 28, 255];
-    if (x >= 11 && x <= 13 && y >= 7 && y <= 9) return [228, 198, 86, 255];
-    const windowPanel = y >= 2 && y <= 5 && ((x >= 3 && x <= 6) || (x >= 9 && x <= 12));
-    if (windowPanel) return [132, 174, 198, 185];
-    const lowerPanel = y >= 8 && y <= 13 && ((x >= 3 && x <= 6) || (x >= 9 && x <= 12));
-    const c = shadeRgb(hexToRgb(lowerPanel ? '#996a38' : '#b2824b'), x % 4 === 0 ? 0.92 : 1.0, (noise(72, x, y) - 0.5) * 14);
+    if (x === 0 || x === 15 || y === 15) return [72, 46, 22, 255];
+    if (x <= 1 && (y >= 4 && y <= 6 || y >= 11 && y <= 13)) return [64, 68, 74, 255]; // iron hinges
+    if (x >= 11 && x <= 13 && y >= 1 && y <= 3) {
+      return x === 12 && y === 2 ? [252, 226, 114, 255] : [188, 152, 42, 255]; // brass doorknob
+    }
+    const panelFrame = (y >= 4 && y <= 12) && (x === 3 || x === 6 || x === 9 || x === 12);
+    const panelInner = (y >= 5 && y <= 11) && ((x >= 4 && x <= 5) || (x >= 10 && x <= 11));
+    if (y === 4 || y === 12) {
+      if ((x >= 3 && x <= 6) || (x >= 9 && x <= 12)) return [78, 52, 26, 255];
+    }
+    if (panelFrame) return [84, 56, 28, 255];
+    const baseHex = panelInner ? '#936434' : '#b2824b';
+    const c = shadeRgb(hexToRgb(baseHex), x % 4 === 0 ? 0.94 : 1.0, (noise(72, x, y) - 0.5) * 12);
+    return [c[0], c[1], c[2], 255];
+  });
+
+  // Oak Door top half (4 framed cutout window panes so players can peek inside!)
+  drawTilePixels(ctx, Tile.OAK_DOOR_TOP, (x, y) => {
+    if (x === 0 || x === 15 || y === 0) return [72, 46, 22, 255];
+    if (x <= 1 && y >= 5 && y <= 7) return [64, 68, 74, 255]; // upper iron hinge
+    const winX = (x >= 3 && x <= 6) || (x >= 9 && x <= 12);
+    const winY = (y >= 3 && y <= 6) || (y >= 9 && y <= 12);
+    if (winX && winY) return [0, 0, 0, 0]; // crisp cutout window panes!
+    const winTrim =
+      ((x === 2 || x === 7 || x === 8 || x === 13) && y >= 2 && y <= 13) ||
+      ((y === 2 || y === 7 || y === 8 || y === 13) && x >= 2 && x <= 13);
+    const baseHex = winTrim ? '#8f6030' : '#b2824b';
+    const c = shadeRgb(hexToRgb(baseHex), x % 4 === 0 ? 0.94 : 1.0, (noise(79, x, y) - 0.5) * 12);
     return [c[0], c[1], c[2], 255];
   });
 
@@ -676,7 +772,14 @@ export function createAtlas(): AtlasAssets {
 
     if (id > 0 && id < 200) {
       const def = getBlockDef(id);
-      if (def.shape === 'cross' || def.shape === 'torch' || def.shape === 'ladder' || def.shape === 'door' || def.shape === 'door_open') {
+      if (def.shape === 'door' || def.shape === 'door_open') {
+        const txT = (Tile.OAK_DOOR_TOP % ATLAS_TILES_PER_ROW) * TILE_SIZE;
+        const tyT = Math.floor(Tile.OAK_DOOR_TOP / ATLAS_TILES_PER_ROW) * TILE_SIZE;
+        const txB = (Tile.OAK_DOOR % ATLAS_TILES_PER_ROW) * TILE_SIZE;
+        const tyB = Math.floor(Tile.OAK_DOOR / ATLAS_TILES_PER_ROW) * TILE_SIZE;
+        ictx.drawImage(canvas, txT, tyT, 16, 16, 9, 2, 14, 14);
+        ictx.drawImage(canvas, txB, tyB, 16, 16, 9, 16, 14, 14);
+      } else if (def.shape === 'cross' || def.shape === 'torch' || def.shape === 'ladder') {
         const tx = (def.tiles.side % ATLAS_TILES_PER_ROW) * TILE_SIZE;
         const ty = Math.floor(def.tiles.side / ATLAS_TILES_PER_ROW) * TILE_SIZE;
         ictx.drawImage(canvas, tx, ty, 16, 16, 2, 2, 28, 28);

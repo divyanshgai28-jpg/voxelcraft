@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BlockId, getBlockDef, isBlockOpaque } from '../blocks/blockRegistry';
+import { BlockId, Tile, getBlockDef, isBlockOpaque } from '../blocks/blockRegistry';
 import {
   AO_CURVE,
   ATLAS_TILES_PER_ROW,
@@ -569,11 +569,21 @@ export function buildChunkMesh(
           continue;
         }
         if (def.shape === 'door') {
-          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 13 / 16, 1, 1, 1, def.tiles, tileUV, world);
+          const belowId = world.getBlock(wx, y - 1, wz);
+          const isUpper = belowId === BlockId.OAK_DOOR_CLOSED || belowId === BlockId.OAK_DOOR_OPEN;
+          const doorTiles = isUpper
+            ? { ...def.tiles, side: Tile.OAK_DOOR_TOP }
+            : def.tiles;
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 13 / 16, 1, 1, 1, doorTiles, tileUV, world);
           continue;
         }
         if (def.shape === 'door_open') {
-          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 0, 3 / 16, 1, 1, def.tiles, tileUV, world);
+          const belowId = world.getBlock(wx, y - 1, wz);
+          const isUpper = belowId === BlockId.OAK_DOOR_CLOSED || belowId === BlockId.OAK_DOOR_OPEN;
+          const doorTiles = isUpper
+            ? { ...def.tiles, side: Tile.OAK_DOOR_TOP }
+            : def.tiles;
+          emitBox(opaqueBuf, lx, y, lz, wx, wz, 0, 0, 0, 3 / 16, 1, 1, doorTiles, tileUV, world);
           continue;
         }
         if (def.shape === 'fence') {

@@ -76,6 +76,7 @@ export const enum Tile {
   WHEAT_1 = 70,
   WHEAT_2 = 71,
   WHEAT_3 = 72,
+  OAK_DOOR_TOP = 73,
 }
 
 export const enum BlockId {

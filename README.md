@@ -1,9 +1,14 @@
-# VoxelCraft (v5.0 — Complete Edition)
+# VoxelCraft (v5.1 — Complete Edition)
 
 A full-featured, memory-lean Minecraft-style voxel sandbox game built with **TypeScript (strict) + Vite + Three.js (WebGL2)** and packaged as an offline **Android APK via Capacitor**.
 
 - **Live Web Demo (GitHub Pages):** https://divyanshgai28-jpg.github.io/voxelcraft/
-- **Direct Android APK Download (v5.0.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v5.0.0/VoxelCraft-debug.apk
+- **Direct Android APK Download (v5.1.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v5.1.0/VoxelCraft-debug.apk
+
+## What's New in v5.1
+- **Rebuilt Pixel Heart, Hunger, Armor & Oxygen Bars:** Replaced malformed SVG paths with pixel-exact symmetric 9×9 Minecraft-style SVGs, immediate rendering on HUD mount, hurt shake/flash + heal glow animations, instant frame-accurate damage flushing, sanitized vital clamping on world load, realistic food/regen tuning, and fixed `3.5+` block fall damage.
+- **Custom Offline Theme Font (`Pixelify Sans`, SIL OFL-1.1):** Bundled locally (`400` & `700` `.woff2`, zero CDN requests) across the entire UI, buttons, modals, hotbar, title logo, and F3 readout.
+- **Visual Craftsmanship & Clean HUD:** Split double-half **Oak Doors** (windowed cutout top half + paneled bottom half with hinges & waist-height brass doorknob), upgraded **Grass**, **Dirt**, **Stone**, **Cobblestone**, **Oak Planks**, **Chest**, and **Crafting Table** pixel textures, dark charcoal block selection outline, half-texel atlas UV inset (`0.5 / ATLAS_SIZE`), crisp inline SVG HUD icons, minimap `N` badge, and a sleek collapsible top-left **Sky** popover (uncluttering mobile gameplay!).
 
 ## What's New in v5.0
 - **Combat & Hostiles Overhaul:** **Creepers** (sneak, hiss, swell, flash & explode into real craters, drop Gunpowder), **Skeletons** (bow & arcing bone arrows, drop Bones & Arrows), **Zombies**, **critical jump-hits** (`1.5×` damage + gold sparks + crunch SFX), **Bow & Arrows** for ranged play, **contact blob shadows** under every mob, and **Iron / Diamond Armor sets** with a live Armor Shield bar (up to 80% damage mitigation).
