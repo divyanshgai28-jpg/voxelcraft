@@ -1,9 +1,13 @@
-# VoxelCraft (v5.1 — Complete Edition)
+# VoxelCraft (v5.2 — Complete Edition)
 
 A full-featured, memory-lean Minecraft-style voxel sandbox game built with **TypeScript (strict) + Vite + Three.js (WebGL2)** and packaged as an offline **Android APK via Capacitor**.
 
 - **Live Web Demo (GitHub Pages):** https://divyanshgai28-jpg.github.io/voxelcraft/
-- **Direct Android APK Download (v5.1.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v5.1.0/VoxelCraft-debug.apk
+- **Direct Android APK Download (v5.2.0):** https://github.com/divyanshgai28-jpg/voxelcraft/releases/download/v5.2.0/VoxelCraft-debug.apk
+
+## What's New in v5.2
+- **Hand-Crafted 16×16 Pixel-Art Item Icons (`itemSprites.ts`):** Replaced all flat rectangle icons with crisp, tinted-outline Minecraft-style sprites for **Iron & Gold Ingots**, **Helmets, Chestplates, Leggings & Boots** (tall cuffs, outward toes & soles!), **Cooked Steak, Raw Beef, Porkchops, Mutton, Chicken Drumsticks, Rotten Flesh**, **Diamond, Coal, Charcoal, Redstone, Gunpowder, Bone Meal, Flint, Flint & Steel**, **Bow, Arrows, Wheat, Seeds, Leather, Bone, String, Buckets**, and **all Tools**.
+- **Authentic Minecraft-Style Crafting & Inventory GUI:** Classic beveled stone-gray GUI (`#c6c6c6`) with `#8b8b8b` inset slots, **vertical 4-slot Armor column** with ghost silhouettes + **pixel Player Avatar**, **Recipe Book** with **`All` / `Can Craft`** tabs that **auto-fill the exact `2×2` / `3×3` crafting pattern** and show red ghost hints + missing ingredient counts (`owned/needed`), **`Clear` & `Craft Max`** buttons, right-click single-item return, live **Item Inspector Banner** on every Inventory/Crafting/Chest/Furnace/Creative screen, **Furnace Flame & Progress Arrow**, and fixed a stacked DOM overlay bug on re-render.
 
 ## What's New in v5.1
 - **Rebuilt Pixel Heart, Hunger, Armor & Oxygen Bars:** Replaced malformed SVG paths with pixel-exact symmetric 9×9 Minecraft-style SVGs, immediate rendering on HUD mount, hurt shake/flash + heal glow animations, instant frame-accurate damage flushing, sanitized vital clamping on world load, realistic food/regen tuning, and fixed `3.5+` block fall damage.

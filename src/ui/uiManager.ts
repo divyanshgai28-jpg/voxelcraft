@@ -1,8 +1,8 @@
 import { CREATIVE_CATALOG, getItemDef } from '../blocks/items';
 import { HudSnapshot, VoxelCraftGame } from '../game/game';
-import { addItemToInventory, canCraftRecipe, craftRecipeOnce } from '../game/inventory';
+import { addItemToInventory, canCraftRecipe, countItem } from '../game/inventory';
 import { ACHIEVEMENTS } from '../game/achievements';
-import { RECIPES, SMELTING_RECIPES, getRecipeIngredients, matchCraftingGrid } from '../game/recipes';
+import { CraftingRecipe, RECIPES, SMELTING_RECIPES, getRecipeIngredients, matchCraftingGrid } from '../game/recipes';
 import { ChestState, FurnaceState, GameMode, GameSettings, InventorySlot, UIMode, WorldMetadata } from '../types';
 
 const GRASS_EMBLEM_SVG = `
@@ -150,6 +150,38 @@ const armorSvg = (state: 'full' | 'half' | 'empty'): string => {
   </svg>`;
 };
 
+const ARMOR_GHOST_SVGS: readonly string[] = [
+  // Helmet silhouette
+  `<svg class="slot-ghost-svg" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M3 2h6v1h1v5H8V5H4v3H2V3h1V2z" fill="#595959"/></svg>`,
+  // Chestplate silhouette
+  `<svg class="slot-ghost-svg" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M1 2h3v1h4V2h3v4H9v4H3V6H1V2z" fill="#595959"/></svg>`,
+  // Leggings silhouette
+  `<svg class="slot-ghost-svg" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M2 2h8v8H7V5H5v5H2V2z" fill="#595959"/></svg>`,
+  // Boots silhouette (tall cuffs + outward toes!)
+  `<svg class="slot-ghost-svg" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M2 3h3v4h0v2H1V7h1V3zm5 0h3v4h1v2H7V3z" fill="#595959"/></svg>`,
+];
+
+const PLAYER_AVATAR_SVG = `<svg class="mc-avatar" viewBox="0 0 16 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="4" y="1" width="8" height="2" fill="#4f331c"/>
+  <rect x="4" y="3" width="8" height="5" fill="#d49e72"/>
+  <rect x="4" y="3" width="1" height="2" fill="#4f331c"/>
+  <rect x="11" y="3" width="1" height="2" fill="#4f331c"/>
+  <rect x="5" y="5" width="2" height="1" fill="#ffffff"/>
+  <rect x="6" y="5" width="1" height="1" fill="#3a4c9e"/>
+  <rect x="9" y="5" width="2" height="1" fill="#ffffff"/>
+  <rect x="9" y="5" width="1" height="1" fill="#3a4c9e"/>
+  <rect x="7" y="6" width="2" height="1" fill="#9c6b48"/>
+  <rect x="4" y="8" width="8" height="8" fill="#2e9ea3"/>
+  <rect x="2" y="8" width="2" height="6" fill="#2e9ea3"/>
+  <rect x="2" y="13" width="2" height="3" fill="#d49e72"/>
+  <rect x="12" y="8" width="2" height="6" fill="#2e9ea3"/>
+  <rect x="12" y="13" width="2" height="3" fill="#d49e72"/>
+  <rect x="4" y="16" width="4" height="6" fill="#3f4fa8"/>
+  <rect x="8" y="16" width="4" height="6" fill="#3f4fa8"/>
+  <rect x="4" y="21" width="4" height="2" fill="#4a4a4e"/>
+  <rect x="8" y="21" width="4" height="2" fill="#4a4a4e"/>
+</svg>`;
+
 const SPLASHES = [
   'Watch out for Creepers!',
   'Now with Bows & TNT!',
@@ -165,6 +197,11 @@ export class UIManager {
   private activeChest: ChestState | null = null;
   private selectedInvSlot: number | null = null;
   private craftGrid: (InventorySlot | null)[] = new Array(9).fill(null);
+  private recipeFilter: 'all' | 'craftable' = 'all';
+  private ghostRecipe: CraftingRecipe | null = null;
+  private inspectorEl: HTMLElement | null = null;
+  private inspectLockUntil = 0;
+  private recipeBookScroll = 0;
   private splashText = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
   private skyMenuOpen = false;
   private toastEl: HTMLElement | null = null;
@@ -242,6 +279,8 @@ export class UIManager {
     }
     this.mode = mode;
     this.selectedInvSlot = null;
+    this.ghostRecipe = null;
+    this.inspectorEl = null;
     if (mode !== 'furnace') this.activeFurnace = null;
     if (mode !== 'chest') this.activeChest = null;
     this.render();
@@ -313,7 +352,7 @@ export class UIManager {
       const clock = `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
       const memStr = snap.heapMB !== null ? ` | Heap: ${snap.heapMB.toFixed(0)}MB` : '';
       this.f3El.innerHTML =
-        `<b>VoxelCraft v5.1</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
+        `<b>VoxelCraft v5.2</b> ${snap.fps} FPS | Chunks: ${snap.chunksLoaded}<br>` +
         `XYZ: ${snap.x.toFixed(1)} / ${snap.y.toFixed(1)} / ${snap.z.toFixed(1)} (${snap.compass})<br>` +
         `Biome: ${snap.biome} | Time: ${clock}${snap.raining ? ' | Rain' : ''}<br>` +
         `Light: Sky ${snap.skyLight} / Blk ${snap.blockLight} | Armor: ${snap.armor} | Lv.${snap.xpLevel}<br>` +
@@ -499,7 +538,7 @@ export class UIManager {
 
       <div class="vc-menu-footer">
         <span><b>Move</b> WASD / Joystick • <b>Fight/Mine</b> Click / Hold • <b>Use/Bow/Door/Chest</b> Right-Click / Tap • <b>Bag</b> E</span>
-        <span>VoxelCraft v5.1 · Complete Edition</span>
+        <span>VoxelCraft v5.2 · Complete Edition</span>
       </div>
     `;
 
@@ -935,66 +974,341 @@ export class UIManager {
     this.root.appendChild(screen);
   }
 
-  /** Real interactive 2x2 / 3x3 crafting grid + One-Tap Recipe Book + Backpack + Hotbar */
+  private describeItem(id: number, slot?: InventorySlot | null): { name: string; badge: string; detail: string } {
+    const def = getItemDef(id);
+    if (!id || def.name === 'Empty') return { name: 'Empty Slot', badge: '', detail: 'Tap or hover any item to inspect' };
+    let badge = def.isBlock ? 'BLOCK' : 'ITEM';
+    const notes: string[] = [];
+    if (def.armorSlot && def.armorPoints) {
+      badge = `${def.armorSlot.toUpperCase()} · +${def.armorPoints} DEF`;
+      notes.push('Click to equip');
+    } else if (def.foodRestore) {
+      badge = `FOOD · +${def.foodRestore} HUNGER`;
+      notes.push(`Heals +${def.foodRestore >= 5 ? 2 : 1} HP when hurt`);
+    } else if (def.toolCategory) {
+      const tiers = ['', 'WOOD', 'STONE', 'IRON', 'DIAMOND'];
+      const tier = def.toolTier ? `${tiers[def.toolTier]} ` : '';
+      badge = `${tier}${def.toolCategory.toUpperCase()}`;
+      if (def.toolSpeed) notes.push(`Speed ${def.toolSpeed}×`);
+    } else if (!def.isBlock) {
+      if (def.name.includes('Ingot')) badge = 'METAL INGOT';
+      else if (def.name.includes('Bucket')) badge = 'TOOL · BUCKET';
+      else if (def.name === 'Flint & Steel') badge = 'TOOL · IGNITER';
+      else badge = 'MATERIAL';
+    }
+    if (def.fuelTicks) notes.push(`Fuel (${Math.max(1, Math.round(def.fuelTicks / 160))}× smelt)`);
+    if (slot?.durability !== undefined && def.maxDurability) {
+      notes.push(`Durability ${slot.durability}/${def.maxDurability}`);
+    } else if (slot && slot.count > 1) {
+      notes.push(`Stack ×${slot.count}`);
+    }
+    return { name: def.name, badge, detail: notes.join(' · ') || 'Ready to craft or place' };
+  }
+
+  private createInspectorBar(): HTMLElement {
+    const bar = document.createElement('div');
+    bar.className = 'mc-inspector';
+    this.inspectorEl = bar;
+    this.setInspected(0, null);
+    return bar;
+  }
+
+  private setInspected(id: number, slot?: InventorySlot | null): void {
+    if (!this.inspectorEl) return;
+    if (!id) {
+      this.inspectorEl.innerHTML = `<div class="mc-inspector-empty">Tap or hover any item to see its exact name & stats</div>`;
+      return;
+    }
+    const info = this.describeItem(id, slot);
+    const url = this.game.atlas.iconDataUrl(id);
+    this.inspectorEl.innerHTML = `
+      <img class="mc-inspector-ico" src="${url}" alt="${escapeHtml(info.name)}" />
+      <div class="mc-inspector-meta">
+        <div class="mc-inspector-top">
+          <span class="mc-inspector-name">${escapeHtml(info.name)}</span>
+          ${info.badge ? `<span class="mc-inspector-badge">${escapeHtml(info.badge)}</span>` : ''}
+        </div>
+        <div class="mc-inspector-sub">${escapeHtml(info.detail)}</div>
+      </div>
+    `;
+  }
+
+  private bindInspect(el: HTMLElement, id: number, slot?: InventorySlot | null): void {
+    if (!id) return;
+    el.addEventListener('pointerenter', () => {
+      if (performance.now() < this.inspectLockUntil) return;
+      this.setInspected(id, slot);
+    });
+    el.addEventListener('focus', () => this.setInspected(id, slot));
+  }
+
+  private clearCraftGridToBag(inv: (InventorySlot | null)[]): void {
+    for (let i = 0; i < this.craftGrid.length; i++) {
+      const s = this.craftGrid[i];
+      if (s) {
+        addItemToInventory(inv, s.id, s.count);
+        this.craftGrid[i] = null;
+      }
+    }
+  }
+
+  /** Map a recipe's minimal pattern/shapeless list into gridSize*gridSize slot IDs (centered). */
+  private getRecipeGridTargets(recipe: CraftingRecipe, gridSize: 2 | 3): number[] {
+    const targets = new Array<number>(gridSize * gridSize).fill(0);
+    if (recipe.shapeless) {
+      recipe.shapeless.forEach((id, i) => {
+        if (i < targets.length) targets[i] = id;
+      });
+      return targets;
+    }
+    if (recipe.pattern) {
+      const ph = recipe.pattern.length;
+      const pw = recipe.pattern[0]?.length ?? 0;
+      const offY = Math.max(0, Math.floor((gridSize - ph) / 2));
+      const offX = Math.max(0, Math.floor((gridSize - pw) / 2));
+      for (let r = 0; r < ph && r + offY < gridSize; r++) {
+        for (let c = 0; c < pw && c + offX < gridSize; c++) {
+          targets[(r + offY) * gridSize + (c + offX)] = recipe.pattern[r][c] ?? 0;
+        }
+      }
+    }
+    return targets;
+  }
+
+  private loadRecipeIntoGrid(recipe: CraftingRecipe, gridSize: 2 | 3): void {
+    const inv = this.game.getInventory();
+    this.clearCraftGridToBag(inv);
+    this.selectedInvSlot = null;
+    this.ghostRecipe = recipe;
+    const targets = this.getRecipeGridTargets(recipe, gridSize);
+
+    // Group grid cell positions by required item ID so we distribute evenly across matching slots
+    const neededCells = new Map<number, number[]>();
+    for (let g = 0; g < targets.length; g++) {
+      const id = targets[g];
+      if (id <= 0) continue;
+      const list = neededCells.get(id) ?? [];
+      list.push(g);
+      neededCells.set(id, list);
+    }
+
+    for (const [id, cells] of neededCells) {
+      const maxStack = getItemDef(id).maxStack || 1;
+      const have = countItem(inv, id);
+      if (have <= 0) continue;
+      const perCell = have >= cells.length ? Math.min(maxStack, Math.floor(have / cells.length)) : 1;
+      let filled = 0;
+      for (const cellIdx of cells) {
+        if (filled >= have) break;
+        const want = Math.min(perCell, have - filled);
+        if (want <= 0) continue;
+        // Pull `want` from inventory
+        let rem = want;
+        for (let sIdx = 0; sIdx < inv.length && rem > 0; sIdx++) {
+          const s = inv[sIdx];
+          if (s && s.id === id) {
+            const take = Math.min(rem, s.count);
+            s.count -= take;
+            rem -= take;
+            if (s.count <= 0) inv[sIdx] = null;
+          }
+        }
+        const got = want - rem;
+        if (got > 0) {
+          this.craftGrid[cellIdx] = { id, count: got };
+          filled += got;
+        }
+      }
+    }
+  }
+
+  private computeMaxGridCrafts(gridSize: 2 | 3): number {
+    let max = Infinity;
+    let hasAny = false;
+    for (let g = 0; g < gridSize * gridSize; g++) {
+      const s = this.craftGrid[g];
+      if (s) {
+        hasAny = true;
+        if (s.count < max) max = s.count;
+      }
+    }
+    return hasAny && Number.isFinite(max) ? max : 0;
+  }
+
+  private craftFromGrid(gridSize: 2 | 3, craftAll: boolean): boolean {
+    const inv = this.game.getInventory();
+    const activeCells = this.craftGrid.slice(0, gridSize * gridSize);
+    const matched = matchCraftingGrid(activeCells.map((s) => (s ? s.id : 0)), gridSize);
+    if (!matched) return false;
+    const times = craftAll ? this.computeMaxGridCrafts(gridSize) : 1;
+    let crafted = 0;
+    for (let t = 0; t < times; t++) {
+      const leftover = addItemToInventory(inv, matched.result.id, matched.result.count);
+      if (leftover > 0) {
+        if (crafted === 0) this.showToast('Inventory full!');
+        break;
+      }
+      for (let g = 0; g < gridSize * gridSize; g++) {
+        const s = this.craftGrid[g];
+        if (s) {
+          s.count -= 1;
+          if (s.count <= 0) this.craftGrid[g] = null;
+        }
+      }
+      crafted += 1;
+    }
+    if (crafted > 0) {
+      this.game.audio.playCraft();
+      const total = crafted * matched.result.count;
+      this.showToast(`Crafted ${total}× ${matched.name}`);
+      this.setInspected(matched.result.id, { id: matched.result.id, count: total });
+      return true;
+    }
+    return false;
+  }
+
+  /** Authentic Minecraft-style Inventory & Crafting Table with Recipe Book auto-fill, ghost hints, armor column, and live inspector */
   private renderInventory(isTable: boolean): void {
+    const prevRb = this.root.querySelector('#recipe-book') as HTMLElement | null;
+    if (prevRb) this.recipeBookScroll = prevRb.scrollTop;
+    this.root.innerHTML = ''; // prevent stacked DOM overlays on re-render!
     const inv = this.game.getInventory();
     const gridSize: 2 | 3 = isTable ? 3 : 2;
     const activeCells = this.craftGrid.slice(0, gridSize * gridSize);
     const matched = matchCraftingGrid(activeCells.map((s) => (s ? s.id : 0)), gridSize);
+    const maxCrafts = matched ? this.computeMaxGridCrafts(gridSize) : 0;
+    const ghostTargets = this.ghostRecipe ? this.getRecipeGridTargets(this.ghostRecipe, gridSize) : null;
 
     const screen = document.createElement('div');
     screen.className = 'vc-screen';
-    screen.innerHTML = `
-      <div class="vc-panel">
-        <div class="vc-panel-header">
-          <h2 class="vc-panel-title">${isTable ? 'Crafting Table (3×3)' : 'Inventory & Crafting (2×2)'}</h2>
-          <button id="btn-close-inv" class="vc-btn small">Close</button>
+    const panel = document.createElement('div');
+    panel.className = 'mc-panel';
+    panel.innerHTML = `
+      <div class="mc-header">
+        <h2 class="mc-title">${isTable ? 'Crafting' : 'Inventory'}</h2>
+        <button id="btn-close-inv" class="mc-close-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="mc-inspector-mount"></div>
+      <div class="mc-layout">
+        <div class="mc-book">
+          <div class="mc-book-tabs">
+            <button id="rb-tab-all" class="mc-tab ${this.recipeFilter === 'all' ? 'active' : ''}">All</button>
+            <button id="rb-tab-craft" class="mc-tab ${this.recipeFilter === 'craftable' ? 'active' : ''}">Can Craft</button>
+          </div>
+          <div id="recipe-book" class="mc-recipe-list"></div>
         </div>
-        <div class="inv-layout">
-          <div>
-            <div class="muted-label">ONE-TAP RECIPE BOOK</div>
-            <div id="recipe-book" class="recipe-book"></div>
-          </div>
-          <div>
-            <div class="muted-label">ARMOR (${this.game.getArmorPoints()}/20 · tap armor in bag to equip)</div>
-            <div id="armor-rack" class="armor-rack"></div>
-            <div class="muted-label">${isTable ? '3×3 CRAFTING GRID' : '2×2 CRAFTING'} (tap bag slot, then grid slot)</div>
-            <div class="craft-station">
-              <div id="craft-grid-el" class="craft-grid grid-${gridSize}"></div>
-              <div class="craft-arrow">➜</div>
-              <button id="craft-result-slot" class="inv-slot ${matched ? 'craft-result' : ''}" title="${matched ? `Craft ${matched.name}` : 'No match'}"></button>
+        <div class="mc-main">
+          <div class="mc-top-station ${isTable ? 'table-mode' : 'bag-mode'}">
+            ${!isTable ? `
+              <div class="mc-equip-cluster">
+                <div id="armor-rack" class="mc-armor-col"></div>
+                <div class="mc-avatar-box" title="Armor Defense ${this.game.getArmorPoints()}/20">
+                  ${PLAYER_AVATAR_SVG}
+                  <span class="mc-armor-pill">DEF ${this.game.getArmorPoints()}/20</span>
+                </div>
+              </div>
+            ` : ''}
+            <div class="mc-craft-cluster">
+              <div class="mc-section-label">${isTable ? 'Crafting Table (3×3)' : 'Crafting (2×2)'}</div>
+              <div class="mc-craft-row">
+                <div id="craft-grid-el" class="mc-craft-grid grid-${gridSize}"></div>
+                <div class="mc-arrow" aria-hidden="true">➜</div>
+                <div class="mc-result-col">
+                  <button id="craft-result-slot" class="mc-slot mc-result-slot ${matched ? 'ready' : ''}" title="${matched ? `Craft ${matched.name}` : 'Place matching ingredients'}"></button>
+                </div>
+              </div>
+              <div class="mc-craft-actions">
+                <button id="btn-craft-clear" class="mc-mini-btn">Clear</button>
+                ${matched && maxCrafts > 1 ? `<button id="btn-craft-max" class="mc-mini-btn primary">Craft ×${maxCrafts * matched.result.count}</button>` : ''}
+              </div>
             </div>
-            <div class="muted-label">BACKPACK (tap two slots to swap/merge)</div>
-            <div id="bag-grid" class="inv-grid" style="margin-bottom:10px;"></div>
-            <div class="muted-label">HOTBAR</div>
-            <div id="inv-hotbar-grid" class="inv-grid"></div>
           </div>
+          ${this.ghostRecipe && !matched ? `<div id="mc-missing-row" class="mc-missing-row"></div>` : ''}
+          <div class="mc-section-label">Inventory</div>
+          <div id="bag-grid" class="mc-inv-grid"></div>
+          <div class="mc-section-label" style="margin-top:7px;">Hotbar</div>
+          <div id="inv-hotbar-grid" class="mc-inv-grid"></div>
         </div>
       </div>
     `;
-    screen.querySelector('#btn-close-inv')?.addEventListener('click', () => this.game.setUiMode('playing'));
+    screen.appendChild(panel);
+    this.root.appendChild(screen);
 
-    // Visual Crafting Grid
-    const cgEl = screen.querySelector('#craft-grid-el')!;
+    const inspBar = this.createInspectorBar();
+    panel.querySelector('#mc-inspector-mount')!.appendChild(inspBar);
+    if (this.selectedInvSlot !== null && inv[this.selectedInvSlot]) {
+      this.setInspected(inv[this.selectedInvSlot]!.id, inv[this.selectedInvSlot]);
+    } else if (matched) {
+      this.setInspected(matched.result.id, { id: matched.result.id, count: matched.result.count });
+    }
+
+    panel.querySelector('#btn-close-inv')?.addEventListener('click', () => this.game.setUiMode('playing'));
+    panel.querySelector('#rb-tab-all')?.addEventListener('click', () => {
+      this.recipeFilter = 'all'; this.renderInventory(isTable);
+    });
+    panel.querySelector('#rb-tab-craft')?.addEventListener('click', () => {
+      this.recipeFilter = 'craftable'; this.renderInventory(isTable);
+    });
+    panel.querySelector('#btn-craft-clear')?.addEventListener('click', () => {
+      this.game.audio.playClick();
+      this.clearCraftGridToBag(inv);
+      this.ghostRecipe = null;
+      this.renderInventory(isTable);
+    });
+    panel.querySelector('#btn-craft-max')?.addEventListener('click', () => {
+      if (this.craftFromGrid(gridSize, true)) this.renderInventory(isTable);
+    });
+
+    // Missing ingredients hint strip when a recipe pattern is loaded but incomplete
+    const missingEl = panel.querySelector('#mc-missing-row');
+    if (missingEl && this.ghostRecipe) {
+      const needMap = getRecipeIngredients(this.ghostRecipe);
+      const chips: string[] = [];
+      for (const [id, qty] of needMap) {
+        const inGrid = activeCells.reduce((acc, s) => acc + (s && s.id === id ? s.count : 0), 0);
+        const totalHave = inGrid + countItem(inv, id);
+        const ok = totalHave >= qty;
+        chips.push(
+          `<span class="mc-need-chip ${ok ? 'ok' : 'miss'}">` +
+          `<img src="${this.game.atlas.iconDataUrl(id)}" alt="${escapeHtml(getItemDef(id).name)}" />` +
+          `<span>${escapeHtml(getItemDef(id).name)} ${totalHave}/${qty}</span></span>`,
+        );
+      }
+      missingEl.innerHTML = `<span class="mc-need-lbl">Recipe:</span>${chips.join('')}`;
+    }
+
+    // Visual Crafting Grid (with red ghost hints for missing recipe slots!)
+    const cgEl = panel.querySelector('#craft-grid-el')!;
     for (let g = 0; g < gridSize * gridSize; g++) {
       const btn = document.createElement('button');
-      btn.className = 'inv-slot';
-      this.renderSlotContents(btn, this.craftGrid[g]);
+      btn.className = 'mc-slot';
+      const cur = this.craftGrid[g];
+      if (cur) {
+        this.renderSlotContents(btn, cur);
+        this.bindInspect(btn, cur.id, cur);
+      } else if (ghostTargets && ghostTargets[g] > 0) {
+        const gid = ghostTargets[g];
+        btn.classList.add('ghost-hint');
+        btn.innerHTML = `<img class="mc-ghost-img" src="${this.game.atlas.iconDataUrl(gid)}" alt="${escapeHtml(getItemDef(gid).name)}" />`;
+        btn.title = `Need: ${getItemDef(gid).name}`;
+        this.bindInspect(btn, gid, null);
+      }
       btn.addEventListener('click', () => {
         this.game.audio.playClick();
         if (this.selectedInvSlot !== null && inv[this.selectedInvSlot]) {
           const src = inv[this.selectedInvSlot]!;
-          const cur = this.craftGrid[g];
-          if (!cur) {
+          const existing = this.craftGrid[g];
+          if (!existing) {
             this.craftGrid[g] = { id: src.id, count: 1, durability: src.durability };
             src.count -= 1;
             if (src.count <= 0) inv[this.selectedInvSlot] = null;
-          } else if (cur.id === src.id && getItemDef(cur.id).maxStack > cur.count) {
-            cur.count += 1;
+          } else if (existing.id === src.id && getItemDef(existing.id).maxStack > existing.count) {
+            existing.count += 1;
             src.count -= 1;
             if (src.count <= 0) inv[this.selectedInvSlot] = null;
           }
           if (!inv[this.selectedInvSlot]) this.selectedInvSlot = null;
+          this.ghostRecipe = null;
         } else if (this.craftGrid[g]) {
           const back = this.craftGrid[g]!;
           addItemToInventory(inv, back.id, back.count);
@@ -1002,62 +1316,95 @@ export class UIManager {
         }
         this.renderInventory(isTable);
       });
-      cgEl.appendChild(btn);
-    }
-
-    const resBtn = screen.querySelector('#craft-result-slot') as HTMLButtonElement;
-    if (matched) {
-      this.renderSlotContents(resBtn, { id: matched.result.id, count: matched.result.count });
-      resBtn.addEventListener('click', () => {
-        for (let g = 0; g < gridSize * gridSize; g++) {
-          const s = this.craftGrid[g];
-          if (s) {
-            s.count -= 1;
-            if (s.count <= 0) this.craftGrid[g] = null;
-          }
-        }
-        addItemToInventory(inv, matched.result.id, matched.result.count);
-        this.game.audio.playCraft();
-        this.showToast(`Crafted ${matched.result.count}× ${matched.name}`);
-        this.renderInventory(isTable);
-      });
-    }
-
-    // One-Tap Recipe Book
-    const rb = screen.querySelector('#recipe-book')!;
-    const available = RECIPES.filter((r) => isTable || !r.requiresTable);
-    available.sort((a, b) => Number(canCraftRecipe(inv, b, isTable)) - Number(canCraftRecipe(inv, a, isTable)));
-    for (const r of available) {
-      const ok = canCraftRecipe(inv, r, isTable);
-      const btn = document.createElement('button');
-      btn.className = `recipe-item ${ok ? 'craftable' : ''}`;
-      btn.disabled = !ok;
-      const needText = Array.from(getRecipeIngredients(r).entries())
-        .map(([id, qty]) => `${qty}× ${getItemDef(id).name}`)
-        .join(', ');
-      btn.innerHTML = `
-        <img src="${this.game.atlas.iconDataUrl(r.result.id)}" alt="${r.name}" />
-        <div>
-          <div><b>${r.name}</b> ${r.result.count > 1 ? `×${r.result.count}` : ''}</div>
-          <div style="font-size:10px;opacity:0.85;">${needText}</div>
-        </div>
-      `;
-      btn.addEventListener('click', () => {
-        if (craftRecipeOnce(inv, r, isTable)) {
-          this.game.audio.playCraft();
-          this.showToast(`Crafted ${r.result.count}× ${r.name}`);
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (this.craftGrid[g]) {
+          const back = this.craftGrid[g]!;
+          addItemToInventory(inv, back.id, 1);
+          back.count -= 1;
+          if (back.count <= 0) this.craftGrid[g] = null;
+          this.game.audio.playClick();
           this.renderInventory(isTable);
         }
       });
-      rb.appendChild(btn);
+      cgEl.appendChild(btn);
+    }
+
+    const resBtn = panel.querySelector('#craft-result-slot') as HTMLButtonElement;
+    if (matched) {
+      this.renderSlotContents(resBtn, { id: matched.result.id, count: matched.result.count });
+      this.bindInspect(resBtn, matched.result.id, { id: matched.result.id, count: matched.result.count });
+      resBtn.addEventListener('click', (e) => {
+        if (this.craftFromGrid(gridSize, (e as MouseEvent).shiftKey)) {
+          this.renderInventory(isTable);
+        }
+      });
+    }
+
+    // Recipe Book: clicking loads exact Minecraft recipe pattern into the crafting grid!
+    const rb = panel.querySelector('#recipe-book')!;
+    let available = RECIPES.filter((r) => isTable || !r.requiresTable);
+    if (this.recipeFilter === 'craftable') {
+      available = available.filter((r) => canCraftRecipe(inv, r, isTable));
+    }
+    available.sort((a, b) => Number(canCraftRecipe(inv, b, isTable)) - Number(canCraftRecipe(inv, a, isTable)));
+    if (available.length === 0) {
+      rb.innerHTML = `<div class="mc-book-empty">No craftable recipes yet — gather wood, stone, or switch to "All".</div>`;
+    } else {
+      for (const r of available) {
+        const ok = canCraftRecipe(inv, r, isTable);
+        const isSelected = this.ghostRecipe?.id === r.id;
+        const btn = document.createElement('button');
+        btn.className = `mc-recipe-row ${ok ? 'craftable' : 'locked'} ${isSelected ? 'selected' : ''}`;
+        btn.innerHTML = `
+          <img src="${this.game.atlas.iconDataUrl(r.result.id)}" alt="${escapeHtml(r.name)}" />
+          <div class="mc-recipe-meta">
+            <div class="mc-recipe-name">${escapeHtml(r.name)}${r.result.count > 1 ? ` <span class="mc-recipe-qty">×${r.result.count}</span>` : ''}</div>
+            <div class="mc-recipe-sub">${ok ? 'Tap to fill grid' : 'Tap to preview shape'}</div>
+          </div>
+        `;
+        this.bindInspect(btn, r.result.id, { id: r.result.id, count: r.result.count });
+        btn.addEventListener('click', () => {
+          this.game.audio.playClick();
+          this.inspectLockUntil = performance.now() + 280;
+          this.loadRecipeIntoGrid(r, gridSize);
+          this.renderInventory(isTable);
+          this.setInspected(r.result.id, { id: r.result.id, count: r.result.count });
+        });
+        rb.appendChild(btn);
+      }
+      rb.scrollTop = this.recipeBookScroll;
+    }
+
+    // Armor column (2x2 inventory) with ghost silhouettes
+    const armorRack = panel.querySelector('#armor-rack');
+    if (armorRack) {
+      const armorArr = this.game.getArmor();
+      const armorTitles = ['Helmet Slot', 'Chestplate Slot', 'Leggings Slot', 'Boots Slot'];
+      for (let a = 0; a < 4; a++) {
+        const btn = document.createElement('button');
+        btn.className = 'mc-slot';
+        btn.title = armorArr[a] ? `${getItemDef(armorArr[a]!.id).name} (click to unequip)` : armorTitles[a];
+        if (armorArr[a]) {
+          this.renderSlotContents(btn, armorArr[a]);
+          this.bindInspect(btn, armorArr[a]!.id, armorArr[a]);
+        } else {
+          btn.innerHTML = ARMOR_GHOST_SVGS[a];
+        }
+        btn.addEventListener('click', () => {
+          if (this.game.unequipArmor(a)) this.renderInventory(isTable);
+        });
+        armorRack.appendChild(btn);
+      }
     }
 
     const bindSlotGrid = (container: Element, startIdx: number, count: number) => {
       for (let i = startIdx; i < startIdx + count; i++) {
         const el = document.createElement('button');
-        el.className = 'inv-slot';
+        el.className = 'mc-slot';
         if (this.selectedInvSlot === i) el.classList.add('selected');
         this.renderSlotContents(el, inv[i]);
+        if (inv[i]) this.bindInspect(el, inv[i]!.id, inv[i]);
         el.addEventListener('click', () => {
           this.game.audio.playClick();
           if (this.selectedInvSlot === null) {
@@ -1071,7 +1418,8 @@ export class UIManager {
               this.renderInventory(isTable);
             }
           } else if (this.selectedInvSlot === i) {
-            this.selectedInvSlot = null; this.renderInventory(isTable);
+            this.selectedInvSlot = null;
+            this.renderInventory(isTable);
           } else {
             const a = inv[this.selectedInvSlot];
             const b = inv[i];
@@ -1090,69 +1438,61 @@ export class UIManager {
       }
     };
 
-    const armorRack = screen.querySelector('#armor-rack')!;
-    const armorArr = this.game.getArmor();
-    const armorLabels = ['Helm', 'Chest', 'Legs', 'Boots'];
-    for (let a = 0; a < 4; a++) {
-      const wrap = document.createElement('div');
-      wrap.className = 'armor-slot-wrap';
-      const btn = document.createElement('button');
-      btn.className = 'inv-slot';
-      this.renderSlotContents(btn, armorArr[a]);
-      btn.addEventListener('click', () => {
-        if (this.game.unequipArmor(a)) this.renderInventory(isTable);
-      });
-      const lbl = document.createElement('span');
-      lbl.textContent = armorLabels[a];
-      wrap.append(btn, lbl);
-      armorRack.appendChild(wrap);
-    }
-
-    bindSlotGrid(screen.querySelector('#bag-grid')!, 9, 27);
-    bindSlotGrid(screen.querySelector('#inv-hotbar-grid')!, 0, 9);
-    this.root.appendChild(screen);
+    bindSlotGrid(panel.querySelector('#bag-grid')!, 9, 27);
+    bindSlotGrid(panel.querySelector('#inv-hotbar-grid')!, 0, 9);
   }
 
   private renderChest(): void {
+    this.root.innerHTML = ''; // prevent stacked DOM overlays on re-render!
     const chest = this.activeChest ?? this.game.getActiveChest();
     const inv = this.game.getInventory();
     if (!chest) { this.game.setUiMode('playing'); return; }
     const screen = document.createElement('div');
     screen.className = 'vc-screen';
-    screen.innerHTML = `
-      <div class="vc-panel" style="max-width:600px;">
-        <div class="vc-panel-header">
-          <h2 class="vc-panel-title">Storage Chest</h2>
-          <button id="btn-close-chest" class="vc-btn small">Close</button>
-        </div>
-        <div class="muted-label">CHEST (tap an item to move to your bag)</div>
-        <div id="chest-grid" class="inv-grid" style="margin-bottom:12px;"></div>
-        <div class="muted-label">YOUR INVENTORY (tap an item to store)</div>
-        <div id="chest-inv-grid" class="inv-grid"></div>
+    const panel = document.createElement('div');
+    panel.className = 'mc-panel';
+    panel.style.maxWidth = '520px';
+    panel.innerHTML = `
+      <div class="mc-header">
+        <h2 class="mc-title">Chest</h2>
+        <button id="btn-close-chest" class="mc-close-btn" aria-label="Close">✕</button>
       </div>
+      <div id="mc-inspector-mount"></div>
+      <div class="mc-section-label">Chest Storage (tap item to take)</div>
+      <div id="chest-grid" class="mc-inv-grid" style="margin-bottom:10px;"></div>
+      <div class="mc-section-label">Your Inventory (tap item to store)</div>
+      <div id="chest-inv-grid" class="mc-inv-grid"></div>
     `;
-    screen.querySelector('#btn-close-chest')?.addEventListener('click', () => this.game.handleBackAction());
-    const cGrid = screen.querySelector('#chest-grid')!;
+    screen.appendChild(panel);
+    this.root.appendChild(screen);
+    panel.querySelector('#mc-inspector-mount')!.appendChild(this.createInspectorBar());
+    panel.querySelector('#btn-close-chest')?.addEventListener('click', () => this.game.handleBackAction());
+
+    const cGrid = panel.querySelector('#chest-grid')!;
     for (let i = 0; i < 27; i++) {
       const btn = document.createElement('button');
-      btn.className = 'inv-slot';
+      btn.className = 'mc-slot';
       this.renderSlotContents(btn, chest.slots[i]);
+      if (chest.slots[i]) this.bindInspect(btn, chest.slots[i]!.id, chest.slots[i]);
       btn.addEventListener('click', () => {
         const s = chest.slots[i];
         if (!s) return;
         const left = addItemToInventory(inv, s.id, s.count);
         if (left === s.count) { this.showToast('Inventory full'); return; }
+        const movedId = s.id;
         if (left > 0) s.count = left; else chest.slots[i] = null;
         this.game.audio.playClick();
         this.renderChest();
+        this.setInspected(movedId, null);
       });
       cGrid.appendChild(btn);
     }
-    const iGrid = screen.querySelector('#chest-inv-grid')!;
+    const iGrid = panel.querySelector('#chest-inv-grid')!;
     for (let i = 0; i < 36; i++) {
       const btn = document.createElement('button');
-      btn.className = 'inv-slot';
+      btn.className = 'mc-slot';
       this.renderSlotContents(btn, inv[i]);
+      if (inv[i]) this.bindInspect(btn, inv[i]!.id, inv[i]);
       btn.addEventListener('click', () => {
         const s = inv[i];
         if (!s) return;
@@ -1175,13 +1515,14 @@ export class UIManager {
           }
         }
         if (rem === s.count) { this.showToast('Chest full'); return; }
+        const movedId = s.id;
         if (rem > 0) s.count = rem; else inv[i] = null;
         this.game.audio.playClick();
         this.renderChest();
+        this.setInspected(movedId, null);
       });
       iGrid.appendChild(btn);
     }
-    this.root.appendChild(screen);
   }
 
   private renderGoals(): void {
@@ -1218,51 +1559,73 @@ export class UIManager {
   }
 
   private renderFurnace(): void {
+    this.root.innerHTML = ''; // prevent stacked DOM overlays on re-render!
     const f = this.game.getActiveFurnace();
     const inv = this.game.getInventory();
     if (!f) { this.game.setUiMode('playing'); return; }
     const screen = document.createElement('div');
     screen.className = 'vc-screen';
-    screen.innerHTML = `
-      <div class="vc-panel" style="max-width:560px;">
-        <div class="vc-panel-header">
-          <h2 class="vc-panel-title">Furnace</h2>
-          <button id="btn-close-furnace" class="vc-btn small">Close</button>
-        </div>
-        <div class="furnace-layout">
-          <div style="display:flex;flex-direction:column;gap:8px;align-items:center;">
-            <div class="muted-label">INPUT (Ore / Raw Meat)</div>
-            <button id="f-slot-in" class="inv-slot"></button>
-            <div class="furnace-bar"><span id="furnace-burn-bar" style="width:${Math.round((f.burnTime / Math.max(1, f.burnTotal)) * 100)}%"></span></div>
-            <div class="muted-label">FUEL (Coal / Wood)</div>
-            <button id="f-slot-fuel" class="inv-slot"></button>
-          </div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-            <div class="muted-label">SMELTING</div>
-            <div class="furnace-bar"><span id="furnace-cook-bar" style="background:#5ce64e;width:${Math.round((f.cookTime / 160) * 100)}%"></span></div>
-          </div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-            <div class="muted-label">OUTPUT</div>
-            <button id="f-slot-out" class="inv-slot"></button>
-          </div>
-        </div>
-        <div class="muted-label">TAP AN ITEM BELOW TO LOAD INTO FURNACE</div>
-        <div id="furnace-inv-grid" class="inv-grid"></div>
+    const panel = document.createElement('div');
+    panel.className = 'mc-panel';
+    panel.style.maxWidth = '500px';
+    panel.innerHTML = `
+      <div class="mc-header">
+        <h2 class="mc-title">Furnace</h2>
+        <button id="btn-close-furnace" class="mc-close-btn" aria-label="Close">✕</button>
       </div>
+      <div id="mc-inspector-mount"></div>
+      <div class="mc-furnace-station">
+        <div class="mc-furnace-col">
+          <div class="mc-section-label">Input</div>
+          <button id="f-slot-in" class="mc-slot" title="Ore or Raw Meat"></button>
+          <div class="mc-furnace-flame">
+            <svg viewBox="0 0 12 12" width="18" height="18" aria-hidden="true">
+              <path d="M5 1h2v2h1v1h1v2h1v3H9v1H8v1H4v-1H3V9H2V6h1V4h1V3h1V1z" fill="#ff7315"/>
+              <path d="M5 4h2v2h1v3H7v1H5V9H4V6h1V4z" fill="#ffe04d"/>
+            </svg>
+            <div class="mc-furnace-bar"><span id="furnace-burn-bar" style="width:${Math.round((f.burnTime / Math.max(1, f.burnTotal)) * 100)}%"></span></div>
+          </div>
+          <div class="mc-section-label">Fuel</div>
+          <button id="f-slot-fuel" class="mc-slot" title="Coal or Wood"></button>
+        </div>
+        <div class="mc-furnace-col">
+          <div class="mc-arrow" aria-hidden="true">➜</div>
+          <div class="mc-furnace-bar"><span id="furnace-cook-bar" style="background:#56c93e;width:${Math.round((f.cookTime / 160) * 100)}%"></span></div>
+        </div>
+        <div class="mc-furnace-col">
+          <div class="mc-section-label">Output</div>
+          <button id="f-slot-out" class="mc-slot mc-result-slot" title="Smelted Result"></button>
+        </div>
+      </div>
+      <div class="mc-section-label">Tap an item below to load</div>
+      <div id="furnace-inv-grid" class="mc-inv-grid"></div>
     `;
-    screen.querySelector('#btn-close-furnace')?.addEventListener('click', () => this.game.handleBackAction());
-    const inEl = screen.querySelector('#f-slot-in') as HTMLElement;
-    const fuelEl = screen.querySelector('#f-slot-fuel') as HTMLElement;
-    const outEl = screen.querySelector('#f-slot-out') as HTMLElement;
+    screen.appendChild(panel);
+    this.root.appendChild(screen);
+    panel.querySelector('#mc-inspector-mount')!.appendChild(this.createInspectorBar());
+    panel.querySelector('#btn-close-furnace')?.addEventListener('click', () => this.game.handleBackAction());
+    const inEl = panel.querySelector('#f-slot-in') as HTMLElement;
+    const fuelEl = panel.querySelector('#f-slot-fuel') as HTMLElement;
+    const outEl = panel.querySelector('#f-slot-out') as HTMLElement;
     this.renderSlotContents(inEl, f.input);
     this.renderSlotContents(fuelEl, f.fuel);
     this.renderSlotContents(outEl, f.output);
+    if (f.input) this.bindInspect(inEl, f.input.id, f.input);
+    if (f.fuel) this.bindInspect(fuelEl, f.fuel.id, f.fuel);
+    if (f.output) this.bindInspect(outEl, f.output.id, f.output);
 
     const returnSlot = (slotKey: 'input' | 'fuel' | 'output') => {
       const s = f[slotKey];
       if (!s) return;
       for (let i = 0; i < inv.length; i++) {
-        if (!inv[i]) { inv[i] = { ...s }; f[slotKey] = null; this.game.audio.playClick(); this.renderFurnace(); return; }
+        if (!inv[i]) {
+          const movedId = s.id;
+          inv[i] = { ...s }; f[slotKey] = null;
+          this.game.audio.playClick();
+          this.renderFurnace();
+          this.setInspected(movedId, null);
+          return;
+        }
       }
       this.showToast('Inventory full');
     };
@@ -1270,15 +1633,17 @@ export class UIManager {
     fuelEl.addEventListener('click', () => returnSlot('fuel'));
     outEl.addEventListener('click', () => returnSlot('output'));
 
-    const grid = screen.querySelector('#furnace-inv-grid')!;
+    const grid = panel.querySelector('#furnace-inv-grid')!;
     for (let i = 0; i < 36; i++) {
       const el = document.createElement('button');
-      el.className = 'inv-slot';
+      el.className = 'mc-slot';
       this.renderSlotContents(el, inv[i]);
+      if (inv[i]) this.bindInspect(el, inv[i]!.id, inv[i]);
       el.addEventListener('click', () => {
         const s = inv[i];
         if (!s) return;
         const def = getItemDef(s.id);
+        const movedId = s.id;
         if (SMELTING_RECIPES[s.id] && (!f.input || f.input.id === s.id)) {
           if (!f.input) f.input = { ...s }; else f.input.count += s.count;
           inv[i] = null;
@@ -1286,43 +1651,50 @@ export class UIManager {
           if (!f.fuel) f.fuel = { ...s }; else f.fuel.count += s.count;
           inv[i] = null;
         } else {
+          this.setInspected(s.id, s);
           this.showToast('Not smeltable or fuel'); return;
         }
         this.game.audio.playClick();
         this.renderFurnace();
+        this.setInspected(movedId, null);
       });
       grid.appendChild(el);
     }
-    this.root.appendChild(screen);
   }
 
   private renderCreative(): void {
+    this.root.innerHTML = '';
     const screen = document.createElement('div');
     screen.className = 'vc-screen';
-    screen.innerHTML = `
-      <div class="vc-panel">
-        <div class="vc-panel-header">
-          <h2 class="vc-panel-title">Creative Catalog (Tap to equip)</h2>
-          <button id="btn-close-creative" class="vc-btn small">Close</button>
-        </div>
-        <div id="creative-grid" class="creative-grid"></div>
+    const panel = document.createElement('div');
+    panel.className = 'mc-panel';
+    panel.innerHTML = `
+      <div class="mc-header">
+        <h2 class="mc-title">Creative Catalog</h2>
+        <button id="btn-close-creative" class="mc-close-btn" aria-label="Close">✕</button>
       </div>
+      <div id="mc-inspector-mount"></div>
+      <div id="creative-grid" class="creative-grid"></div>
     `;
-    screen.querySelector('#btn-close-creative')?.addEventListener('click', () => this.game.setUiMode('playing'));
-    const grid = screen.querySelector('#creative-grid')!;
+    screen.appendChild(panel);
+    this.root.appendChild(screen);
+    panel.querySelector('#mc-inspector-mount')!.appendChild(this.createInspectorBar());
+    panel.querySelector('#btn-close-creative')?.addEventListener('click', () => this.game.setUiMode('playing'));
+    const grid = panel.querySelector('#creative-grid')!;
     for (const id of CREATIVE_CATALOG) {
       const def = getItemDef(id);
       const btn = document.createElement('button');
-      btn.className = 'inv-slot';
+      btn.className = 'mc-slot';
       btn.title = def.name;
-      btn.innerHTML = `<img src="${this.game.atlas.iconDataUrl(id)}" alt="${def.name}" />`;
+      btn.innerHTML = `<img src="${this.game.atlas.iconDataUrl(id)}" alt="${escapeHtml(def.name)}" />`;
+      this.bindInspect(btn, id, { id, count: 1 });
       btn.addEventListener('click', () => {
         this.game.giveCreativeItem(id);
+        this.setInspected(id, { id, count: 1 });
         this.showToast(`Equipped ${def.name}`);
       });
       grid.appendChild(btn);
     }
-    this.root.appendChild(screen);
   }
 
   private renderSettings(): void {
